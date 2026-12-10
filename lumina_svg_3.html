@@ -1,0 +1,3736 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lumina SVG 工坊 — 简约明亮工作室 · 零缝隙 3D 叠色矢量化</title>
+  <style>
+    :root {
+      --bg-app: #F4F6F9;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F8FAFC;
+      --bg-muted: #F1F5F9;
+      --bg-glass: rgba(255, 255, 255, 0.84);
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #94A3B8;
+
+      --accent: #2563EB;
+      --accent-indigo: #4F46E5;
+      --accent-soft: #EFF6FF;
+      --accent-border: rgba(37, 99, 235, 0.28);
+      --accent-glow: rgba(37, 99, 235, 0.18);
+
+      --emerald: #059669;
+      --emerald-soft: #ECFDF5;
+      --amber: #D97706;
+      --amber-soft: #FEF3C7;
+      --danger: #DC2626;
+      --danger-soft: #FEF2F2;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 999px;
+
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
+
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      font-size: 13px;
+      line-height: 1.5;
+      user-select: none;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* 极细浅色滚动条 */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.12); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(15, 23, 42, 0.24); }
+
+    /* ==================== 顶部毛玻璃导航栏 ==================== */
+    .topbar {
+      height: 56px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      gap: 16px;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-indigo));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px var(--accent-glow);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.2px;
+      color: var(--text-primary);
+    }
+
+    .brand-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(37, 99, 235, 0.14);
+    }
+
+    /* 弹簧滑动分段切换器 */
+    .segmented {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-muted);
+      padding: 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+
+    .segmented-indicator {
+      position: absolute;
+      top: 3px;
+      left: 0;
+      height: calc(100% - 6px);
+      background: var(--bg-surface);
+      border-radius: 8px;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.32s var(--spring), width 0.32s var(--spring);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .seg-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: color 0.2s ease;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active { color: var(--text-primary); }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      position: relative;
+    }
+
+    /* 通用按钮系统 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s var(--spring);
+      white-space: nowrap;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: rgba(15, 23, 42, 0.22);
+      transform: translateY(-0.5px);
+    }
+    .btn:active:not(:disabled) { transform: translateY(0.5px) scale(0.99); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-indigo));
+      border-color: transparent;
+      color: #FFFFFF;
+      font-weight: 600;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #1D4ED8, #4338CA);
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--bg-muted);
+      color: var(--text-primary);
+      border-color: transparent;
+    }
+
+    .btn-icon {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 8px;
+    }
+
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 7px; }
+
+    /* 快捷键浮层 */
+    .shortcuts-popover {
+      position: absolute;
+      top: 44px;
+      right: 42px;
+      width: 268px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      padding: 14px;
+      z-index: 60;
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+      pointer-events: none;
+      transition: all 0.2s var(--spring);
+    }
+    .shortcuts-popover.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+    }
+    .shortcut-row:last-child { border-bottom: none; }
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: var(--bg-muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      padding: 2px 6px;
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    /* ==================== 主三栏工作区 ==================== */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      padding: 12px;
+      gap: 12px;
+      position: relative;
+    }
+
+    /* 左侧控制面板 */
+    .panel-left {
+      width: 360px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .panel-left-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 底部常驻导出栏 */
+    .sticky-export-footer {
+      padding: 12px 14px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .export-cta {
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 13px;
+      border-radius: 10px;
+    }
+
+    .export-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* ==================== 小白模式：3步极速流程 ==================== */
+    .wizard-view {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      animation: fadeSlideIn 0.26s var(--spring);
+    }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .step-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .step-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .step-badge {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 第1步：文件卡片 */
+    .file-drop-mini {
+      border: 1.5px dashed rgba(37, 99, 235, 0.28);
+      background: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s var(--spring);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .file-drop-mini:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .file-card {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    .file-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #fff;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .file-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .file-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-dim {
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    /* 第2步：分类筛选 + 12套预设卡片 */
+    .cat-pills {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .cat-pill {
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid transparent;
+      background: var(--bg-muted);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .cat-pill:hover { color: var(--text-primary); background: #E2E8F0; }
+    .cat-pill.active {
+      background: var(--text-primary);
+      color: #FFFFFF;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .preset-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 9px 10px;
+      cursor: pointer;
+      transition: all 0.2s var(--spring);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+    }
+
+    .preset-card:hover {
+      border-color: rgba(37, 99, 235, 0.35);
+      box-shadow: var(--shadow-sm);
+      transform: translateY(-1px);
+    }
+
+    .preset-card.flagship {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 55%, #EFF6FF 100%);
+      border-color: rgba(217, 119, 6, 0.32);
+    }
+
+    .preset-card.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+    }
+
+    .preset-card.flagship.active {
+      background: linear-gradient(135deg, #FEF3C7 0%, #EFF6FF 100%);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+    }
+
+    .preset-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .preset-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    .preset-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-muted);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .preset-card.flagship .preset-tag {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    .preset-card.active .preset-tag {
+      background: rgba(37, 99, 235, 0.14);
+      color: var(--accent);
+    }
+
+    .preset-desc {
+      font-size: 10.8px;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    .preset-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      margin-top: 2px;
+    }
+
+    .mini-copy-btn {
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .mini-copy-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: #FFFFFF;
+    }
+    .mini-copy-btn.copied {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    /* 前置 AI 修图提示词折叠卡片 */
+    .ai-prompt-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      transition: border-color 0.2s ease;
+    }
+    .ai-prompt-card:hover { border-color: rgba(37, 99, 235, 0.3); }
+
+    .ai-prompt-head {
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      gap: 8px;
+    }
+
+    .ai-prompt-head-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .ai-prompt-body {
+      padding: 0 11px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ai-prompt-card.collapsed .ai-prompt-body { display: none; }
+    .ai-prompt-card.collapsed .chevron { transform: rotate(-90deg); }
+
+    .chevron {
+      color: var(--text-muted);
+      transition: transform 0.22s var(--spring);
+      flex-shrink: 0;
+    }
+
+    .prompt-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      background: var(--bg-muted);
+      padding: 2px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+    }
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .lang-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .prompt-textarea {
+      width: 100%;
+      min-height: 76px;
+      max-height: 120px;
+      resize: vertical;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 8px 9px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      outline: none;
+      user-select: text;
+    }
+    .prompt-textarea:focus { border-color: var(--accent); }
+
+    .btn-copy-prompt.copied {
+      background: var(--emerald) !important;
+      color: #fff !important;
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25) !important;
+    }
+
+    /* 第3步：极简微调 */
+    .field-group { display: flex; flex-direction: column; gap: 6px; }
+    .field-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .field-note {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: var(--bg-subtle);
+      padding: 5px 8px;
+      border-radius: 7px;
+      border-left: 2.5px solid var(--accent);
+    }
+
+    .pill-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .pill-opt {
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s var(--spring);
+      text-align: center;
+    }
+    .pill-opt:hover { border-color: var(--accent); color: var(--text-primary); }
+    .pill-opt.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .pill-opt.gold.active {
+      background: var(--amber-soft);
+      border-color: var(--amber);
+      color: #B45309;
+    }
+
+    .clean-3seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--bg-muted);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .clean-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 4px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.18s var(--spring);
+    }
+    .clean-seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-xs);
+    }
+
+    /* ==================== 高级模式 ==================== */
+    .advanced-view {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeSlideIn 0.26s var(--spring);
+    }
+
+    .adv-banner {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .adv-banner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .accordion {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+
+    .accordion-head {
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid transparent;
+      transition: background 0.15s;
+    }
+    .accordion-head:hover { background: var(--bg-muted); }
+    .accordion.open .accordion-head { border-bottom-color: var(--border); }
+    .accordion:not(.open) .accordion-body { display: none; }
+    .accordion:not(.open) .chevron { transform: rotate(-90deg); }
+
+    .acc-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--text-primary);
+    }
+    .stage-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot-1 { background: #0284C7; }
+    .dot-2 { background: #7C3AED; }
+    .dot-3 { background: #059669; }
+
+    .accordion-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ctrl-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 5px 7px;
+      margin: -5px -7px;
+      border-radius: 8px;
+      transition: background 0.15s ease;
+    }
+    .ctrl-row[data-tip]:hover { background: var(--accent-soft); }
+
+    .ctrl-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      gap: 6px;
+    }
+
+    .ctrl-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .q-badge {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--bg-muted);
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: help;
+      transition: all 0.15s;
+    }
+    .ctrl-row:hover .q-badge { background: var(--accent); color: #fff; }
+
+    .ctrl-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 1px 7px;
+      border-radius: 6px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    /* 精致自定义滑块 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 99px;
+      background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--pct, 50%), #E2E8F0 var(--pct, 50%), #E2E8F0 100%);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+      transition: transform 0.16s var(--spring), box-shadow 0.16s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.16);
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
+    }
+
+    select {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+    }
+    select:focus { border-color: var(--accent); }
+
+    /* 现代开关 */
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .switch { position: relative; display: inline-block; width: 36px; height: 20px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch-track {
+      position: absolute; inset: 0; cursor: pointer;
+      background: #CBD5E1; border-radius: 99px; transition: background 0.2s ease;
+    }
+    .switch-track::before {
+      content: ""; position: absolute; width: 16px; height: 16px;
+      left: 2px; top: 2px; border-radius: 50%; background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+      transition: transform 0.22s var(--spring);
+    }
+    .switch input:checked + .switch-track { background: var(--accent); }
+    .switch input:checked + .switch-track::before { transform: translateX(16px); }
+
+    /* ==================== 中央画布舞台 ==================== */
+    .canvas-stage {
+      flex: 1;
+      min-width: 0;
+      position: relative;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background-color: #EDF1F7;
+      background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    /* 顶部悬浮视图模式切换条 */
+    .floating-view-bar {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 3px;
+      box-shadow: var(--shadow-md);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    /* 顶部悬浮处理进度胶囊 */
+    .progress-pill {
+      position: absolute;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 25;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius-pill);
+      padding: 8px 16px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 280px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.24s var(--spring);
+    }
+    .progress-pill.active {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    .progress-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(37, 99, 235, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .progress-track {
+      height: 4px;
+      background: var(--bg-muted);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-indigo), #06B6D4);
+      border-radius: 99px;
+      transition: width 0.2s var(--spring);
+    }
+
+    /* 视口 */
+    .viewport {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+    }
+    .viewport.grabbing { cursor: grabbing; }
+
+    /* 画布背景模式 */
+    .viewport-transform {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+      border-radius: 4px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      transition: background-color 0.2s ease;
+    }
+
+    .viewport-transform.bg-checker {
+      background-color: #FFFFFF;
+      background-image:
+        linear-gradient(45deg, #E2E8F0 25%, transparent 25%),
+        linear-gradient(-45deg, #E2E8F0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #E2E8F0 75%),
+        linear-gradient(-45deg, transparent 75%, #E2E8F0 75%);
+      background-size: 18px 18px;
+      background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+    }
+    .viewport-transform.bg-white { background: #FFFFFF; }
+    .viewport-transform.bg-dark { background: #1E293B; }
+
+    .layer-stack { position: relative; width: 100%; height: 100%; }
+    .layer-stack canvas, .layer-stack .svg-container {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;
+    }
+    .svg-container svg { width: 100%; height: 100%; display: block; }
+
+    .svg-container.wireframe svg path {
+      fill: rgba(37, 99, 235, 0.05) !important;
+      stroke: #2563EB !important;
+      stroke-width: 1px !important;
+      vector-effect: non-scaling-stroke;
+    }
+    .svg-container.hover-dim svg > [data-idx] { opacity: 0.14; transition: opacity 0.15s ease; }
+    .svg-container.hover-dim svg > [data-idx].hover-focus { opacity: 1; }
+
+    /* 前后对比分割滑块 */
+    .compare-clip {
+      position: absolute; top: 0; left: 0; height: 100%; width: 50%;
+      overflow: hidden; z-index: 5; pointer-events: none;
+    }
+    .compare-divider {
+      position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+      background: #FFFFFF;
+      box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18), 0 0 14px rgba(37, 99, 235, 0.35);
+      z-index: 10; cursor: ew-resize; display: none;
+    }
+    .compare-handle {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 38px; height: 38px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border: 2px solid var(--accent);
+      color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+      font-size: 13px; font-weight: 700;
+      transition: transform 0.18s var(--spring), box-shadow 0.18s ease;
+    }
+    .compare-divider:hover .compare-handle,
+    .compare-divider.dragging .compare-handle {
+      transform: translate(-50%, -50%) scale(1.12);
+      box-shadow: 0 6px 22px rgba(37, 99, 235, 0.32);
+    }
+
+    .compare-tag {
+      position: absolute; top: 14px; padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 11px; font-weight: 700;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(10px);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-xs);
+      z-index: 11; pointer-events: none; display: none;
+      transition: opacity 0.2s ease;
+    }
+    .compare-tag.left { left: 14px; }
+    .compare-tag.right { right: 14px; }
+
+    /* 画廊式空状态上传卡片（无默认示例图） */
+    .empty-gallery {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 15;
+    }
+
+    .empty-card {
+      width: 100%;
+      max-width: 460px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 36px 32px;
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      cursor: pointer;
+      transition: all 0.28s var(--spring);
+    }
+    .empty-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent-border);
+      box-shadow: 0 22px 50px rgba(37, 99, 235, 0.12), 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+
+    .floating-layers-icon {
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #EFF6FF, #EEF2FF);
+      border: 1px solid rgba(37, 99, 235, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: floatGentle 3.6s ease-in-out infinite;
+    }
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    .empty-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.2px;
+    }
+    .empty-sub {
+      font-size: 13px;
+      color: var(--text-secondary);
+      max-width: 340px;
+    }
+    .cap-pills {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .cap-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--bg-muted);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+    }
+
+    /* 底部悬浮 Dock */
+    .floating-dock {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 5px 10px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100% - 28px);
+      overflow-x: auto;
+    }
+
+    .dock-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .dock-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border-strong);
+      flex-shrink: 0;
+    }
+
+    .dock-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .dock-btn:hover { background: var(--bg-muted); color: var(--text-primary); }
+    .dock-btn.active { background: var(--accent-soft); color: var(--accent); }
+
+    .dock-metrics {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .dock-metrics strong { color: var(--text-primary); font-weight: 700; }
+
+    /* ==================== 右侧智能色板面板 ==================== */
+    .panel-right {
+      width: 296px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      transition: width 0.28s var(--spring), opacity 0.22s ease, margin 0.28s var(--spring);
+    }
+    .panel-right.collapsed {
+      width: 0;
+      opacity: 0;
+      border-width: 0;
+      margin-left: -12px;
+      pointer-events: none;
+    }
+
+    .palette-header {
+      padding: 13px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .palette-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .palette-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+
+    .palette-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .palette-tools {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .palette-quick-bar {
+      display: flex;
+      gap: 6px;
+    }
+
+    .palette-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 10px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .palette-empty {
+      margin: auto;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 24px 12px;
+    }
+
+    .color-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      transition: all 0.16s var(--spring);
+    }
+    .color-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-xs);
+    }
+    .color-card.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .color-card.excluded {
+      opacity: 0.45;
+      border-style: dashed;
+    }
+    .color-card.excluded .color-hex { text-decoration: line-through; }
+
+    @keyframes flashRing {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); border-color: var(--accent); }
+      50% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.22); border-color: var(--accent); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+    .color-card.flash-locate { animation: flashRing 0.9s ease-out; }
+
+    .color-bar-bg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      opacity: 0.12;
+      pointer-events: none;
+      transition: width 0.3s var(--spring);
+    }
+
+    .color-check {
+      position: relative;
+      z-index: 2;
+      width: 15px;
+      height: 15px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .swatch-box {
+      position: relative;
+      z-index: 2;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      box-shadow: inset 0 1px 2px rgba(255,255,255,0.4);
+      overflow: hidden;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.15s var(--spring);
+    }
+    .swatch-box:hover { transform: scale(1.08); }
+    .swatch-input {
+      position: absolute;
+      inset: -6px;
+      width: 38px;
+      height: 38px;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .color-info {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .color-hex {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .color-meta {
+      font-size: 10.8px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .color-hide-btn {
+      position: relative;
+      z-index: 2;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      transition: all 0.15s;
+    }
+    .color-hide-btn:hover { background: var(--danger-soft); color: var(--danger); }
+    .color-hide-btn.active { background: var(--danger-soft); color: var(--danger); border-color: rgba(220, 38, 38, 0.25); }
+
+    /* 底部滑出合并操作栏 */
+    .merge-floating-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 15;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(12px);
+      color: #FFFFFF;
+      border-radius: 12px;
+      padding: 8px 10px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transform: translateY(130%);
+      opacity: 0;
+      transition: transform 0.28s var(--spring), opacity 0.22s ease;
+    }
+    .merge-floating-bar.visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    /* ==================== 全窗口拖拽蒙层 ==================== */
+    .drag-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: rgba(244, 246, 249, 0.82);
+      backdrop-filter: blur(14px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .drag-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .drag-box {
+      width: 100%;
+      max-width: 520px;
+      padding: 52px 32px;
+      border-radius: 24px;
+      border: 2.5px dashed var(--accent);
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      animation: pulseBorder 1.6s ease-in-out infinite;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.015); }
+    }
+
+    /* ==================== 全局悬浮参数说明书 ==================== */
+    .global-tooltip {
+      position: fixed;
+      z-index: 999;
+      width: 300px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 13px 15px;
+      box-shadow: var(--shadow-lg);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.16s ease, transform 0.18s var(--spring);
+      display: none;
+    }
+    .global-tooltip.visible {
+      display: block;
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .tt-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      padding-bottom: 6px;
+      margin-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tt-row {
+      font-size: 11.8px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      margin-bottom: 5px;
+    }
+    .tt-row strong { color: var(--text-primary); }
+    .tt-tip {
+      margin-top: 7px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11.2px;
+      font-weight: 500;
+      line-height: 1.45;
+    }
+
+    /* ==================== Toast 通知 ==================== */
+    .toast-stack {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      color: #FFFFFF;
+      padding: 10px 15px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      animation: toastIn 0.26s var(--spring);
+    }
+    .toast.success { border-left: 3px solid #10B981; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @media (max-width: 1140px) {
+      body { overflow: auto; height: auto; }
+      .workspace { flex-direction: column; }
+      .panel-left, .panel-right { width: 100%; }
+      .canvas-stage { height: 62vh; min-height: 440px; }
+      .brand-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 顶部毛玻璃导航栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+          <polyline points="2 17 12 22 22 17"/>
+          <polyline points="2 12 12 17 22 12"/>
+        </svg>
+      </div>
+      <span class="brand-title">Lumina SVG 工坊</span>
+      <span class="brand-pill">原图 1:1 零缝隙</span>
+    </div>
+
+    <!-- 动态滑动模式切换器 -->
+    <div class="segmented" id="modeSegmented">
+      <div class="segmented-indicator" id="modeIndicator"></div>
+      <button class="seg-btn active" data-mode="wizard">✨ 小白模式（3步出图）</button>
+      <button class="seg-btn" data-mode="advanced">⚙️ 高级模式（精细调参）</button>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-ghost btn-icon" id="btnShortcuts" title="快捷键说明">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </button>
+      <button class="btn btn-ghost btn-icon" id="btnToggleRight" title="展开/收起右侧色板">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+      </button>
+      <button class="btn btn-primary" id="btnUploadTop">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        上传图片
+      </button>
+      <input type="file" id="fileInput" accept="image/*" style="display:none;" />
+
+      <!-- 快捷键浮层 -->
+      <div class="shortcuts-popover" id="shortcutsPopover">
+        <div style="font-weight:700; font-size:12.5px; margin-bottom:8px;">⌨️ 快捷操作</div>
+        <div class="shortcut-row"><span>粘贴剪贴板图片</span><kbd>Ctrl / ⌘ + V</kbd></div>
+        <div class="shortcut-row"><span>撤销色板修改</span><kbd>Ctrl / ⌘ + Z</kbd></div>
+        <div class="shortcut-row"><span>重做色板修改</span><kbd>Ctrl/⌘ + Shift+Z / Y</kbd></div>
+        <div class="shortcut-row"><span>画布缩放</span><kbd>鼠标滚轮</kbd></div>
+        <div class="shortcut-row"><span>画布平移</span><kbd>左键拖拽</kbd></div>
+        <div class="shortcut-row"><span>定位色块颜色</span><kbd>单击画布</kbd></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主三栏工作区 -->
+  <main class="workspace">
+
+    <!-- ==================== 左侧控制面板 ==================== -->
+    <aside class="panel-left">
+      <div class="panel-left-scroll">
+
+        <!-- ✨ 小白模式（3步引导） -->
+        <div class="wizard-view" id="wizardView">
+
+          <!-- Step 1: 导入图片 -->
+          <section class="step-section">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge">1</span>导入图片</div>
+            </div>
+            <div class="file-drop-mini" id="miniDropBox">
+              <div style="font-weight:600; font-size:12.5px; color:var(--accent);">点击选择、拖入图片或 Ctrl+V 粘贴</div>
+              <div style="font-size:11px; color:var(--text-muted);">纯本地运算 · 原图 1:1 尺寸输出</div>
+            </div>
+            <div class="file-card" id="fileCard">
+              <img class="file-thumb" id="fileThumb" alt="缩略图" />
+              <div class="file-meta">
+                <span class="file-name" id="fileName">-</span>
+                <span class="file-dim tabular" id="fileDim">-</span>
+              </div>
+              <button class="btn btn-sm" id="btnChangeImg">更换图片</button>
+            </div>
+          </section>
+
+          <!-- Step 2: 风格预设 + 前置 AI 修图词 -->
+          <section class="step-section">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge">2</span>选择风格预设（12套）</div>
+            </div>
+            <div class="cat-pills" id="catPills">
+              <button class="cat-pill active" data-cat="all">全部</button>
+              <button class="cat-pill" data-cat="fidelity">高保真</button>
+              <button class="cat-pill" data-cat="anime">插画漫画</button>
+              <button class="cat-pill" data-cat="flat">极简平面</button>
+            </div>
+            <div class="preset-grid" id="presetGrid"></div>
+
+            <!-- 可折叠前置 AI 修图提示词卡片 -->
+            <div class="ai-prompt-card" id="aiPromptCard">
+              <div class="ai-prompt-head" id="aiPromptHead">
+                <div class="ai-prompt-head-left">
+                  <span>✨</span>
+                  <span id="aiPromptTitle">前置 AI 修图提示词（给 GPT / Gemini 洗图用）</span>
+                </div>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+              <div class="ai-prompt-body">
+                <div class="prompt-bar">
+                  <div class="lang-switch" id="promptLangSwitch">
+                    <button class="lang-btn active" data-lang="zh">中文</button>
+                    <button class="lang-btn" data-lang="en">English (GPT更稳)</button>
+                  </div>
+                  <button class="btn btn-primary btn-sm btn-copy-prompt" id="btnCopyPromptMain">📋 复制提示词</button>
+                </div>
+                <textarea class="prompt-textarea" id="promptTextarea" readonly></textarea>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step 3: 极简微调 -->
+          <section class="step-section">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge">3</span>极简微调</div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-title">
+                <span>颜色数量上限</span>
+                <span class="ctrl-val tabular" id="wizColorCapLabel">64 色</span>
+              </div>
+              <div class="pill-row" id="wizColorPills">
+                <button class="pill-opt" data-val="2">2色</button>
+                <button class="pill-opt" data-val="4">4色</button>
+                <button class="pill-opt" data-val="6">6色</button>
+                <button class="pill-opt" data-val="8">8色</button>
+                <button class="pill-opt" data-val="12">12色</button>
+                <button class="pill-opt" data-val="16">16色</button>
+                <button class="pill-opt" data-val="32">32色</button>
+                <button class="pill-opt gold active" data-val="64">64色</button>
+              </div>
+              <div class="field-note">此为上限，自动忽略极少杂色，绝不硬凑</div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-title"><span>去杂色力度</span></div>
+              <div class="clean-3seg" id="wizCleanSeg">
+                <button class="clean-seg-btn" data-clean="light">轻度·保细节</button>
+                <button class="clean-seg-btn active" data-clean="standard">标准·推荐</button>
+                <button class="clean-seg-btn" data-clean="strong">强力·极简干净</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ⚙️ 高级模式（精细调参，100% 双向同步） -->
+        <div class="advanced-view" id="advancedView">
+          <div class="adv-banner">
+            <div class="adv-banner-row">
+              <span style="font-size:11.5px; color:var(--text-secondary);">当前预设</span>
+              <span style="font-size:11px; color:var(--accent); font-weight:600;">悬停任意参数查看说明 💡</span>
+            </div>
+            <select id="advPresetSelect"></select>
+            <div class="adv-banner-row">
+              <button class="btn btn-sm" id="btnAdvCopyZh" style="flex:1;">📋 复制AI修图词 (中)</button>
+              <button class="btn btn-sm" id="btnAdvCopyEn" style="flex:1;">📋 Copy Prompt (EN)</button>
+            </div>
+          </div>
+
+          <!-- 阶段一 -->
+          <section class="accordion open">
+            <div class="accordion-head" onclick="this.parentElement.classList.toggle('open')">
+              <div class="acc-title"><span class="stage-dot dot-1"></span>阶段一：图片清晰与预处理</div>
+              <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="accordion-body">
+              <div class="ctrl-row" data-tip="maxRes">
+                <div class="ctrl-label"><span class="ctrl-name">处理分辨率上限 <span class="q-badge">?</span></span></div>
+                <select id="maxRes">
+                  <option value="800">800 px (极速预览)</option>
+                  <option value="1000">1000 px (波普/轻量)</option>
+                  <option value="1200">1200 px (标准平衡)</option>
+                  <option value="1400">1400 px (高清细节)</option>
+                  <option value="1600" selected>1600 px (高保真推荐)</option>
+                  <option value="0">原始分辨率</option>
+                </select>
+              </div>
+
+              <div class="ctrl-row" data-tip="denoise">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">保边去噪平涂 (Denoise) <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valDenoise">1</span>
+                </div>
+                <input type="range" id="denoise" min="0" max="5" step="1" value="1" />
+              </div>
+
+              <div class="ctrl-row" data-tip="sharpen">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">清晰度与边缘锐化 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valSharpen">25%</span>
+                </div>
+                <input type="range" id="sharpen" min="0" max="100" step="5" value="25" />
+              </div>
+
+              <div class="grid-2">
+                <div class="ctrl-row" data-tip="contrast">
+                  <div class="ctrl-label">
+                    <span class="ctrl-name">对比度 <span class="q-badge">?</span></span>
+                    <span class="ctrl-val tabular" id="valContrast">5%</span>
+                  </div>
+                  <input type="range" id="contrast" min="-30" max="50" step="5" value="5" />
+                </div>
+                <div class="ctrl-row" data-tip="saturation">
+                  <div class="ctrl-label">
+                    <span class="ctrl-name">饱和度 <span class="q-badge">?</span></span>
+                    <span class="ctrl-val tabular" id="valSaturation">8%</span>
+                  </div>
+                  <input type="range" id="saturation" min="-30" max="50" step="2" value="8" />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 阶段二 -->
+          <section class="accordion open">
+            <div class="accordion-head" onclick="this.parentElement.classList.toggle('open')">
+              <div class="acc-title"><span class="stage-dot dot-2"></span>阶段二：色彩量化与去杂色</div>
+              <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="accordion-body">
+              <div class="ctrl-row" data-tip="maxColors">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">目标颜色数上限 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valMaxColors">64 色</span>
+                </div>
+                <input type="range" id="maxColors" min="2" max="64" step="1" value="64" />
+              </div>
+
+              <div class="ctrl-row" data-tip="fringe">
+                <div class="toggle-row">
+                  <span class="ctrl-name" style="font-size:12px; font-weight:500;">消除抗锯齿杂边 (Fringe Killer) <span class="q-badge">?</span></span>
+                  <label class="switch"><input type="checkbox" id="fringe" checked /><span class="switch-track"></span></label>
+                </div>
+              </div>
+
+              <div class="ctrl-row" data-tip="fringeIter">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">杂边消除迭代强度 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valFringeIter">1 次</span>
+                </div>
+                <input type="range" id="fringeIter" min="1" max="4" step="1" value="1" />
+              </div>
+
+              <div class="ctrl-row" data-tip="protectLines">
+                <div class="toggle-row">
+                  <span class="ctrl-name" style="font-size:12px; font-weight:500;">护线模式（保护细黑线） <span class="q-badge">?</span></span>
+                  <label class="switch"><input type="checkbox" id="protectLines" checked /><span class="switch-track"></span></label>
+                </div>
+              </div>
+
+              <div class="ctrl-row" data-tip="minColorPct">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">极少占比杂色自动忽略 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valMinColorPct">0.15%</span>
+                </div>
+                <input type="range" id="minColorPct" min="0" max="1.5" step="0.05" value="0.15" />
+              </div>
+
+              <div class="ctrl-row" data-tip="speckleScale">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">0.4mm 基准杂点过滤倍率 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valSpeckleScale">0.6x</span>
+                </div>
+                <input type="range" id="speckleScale" min="0.2" max="3.0" step="0.1" value="0.6" />
+              </div>
+
+              <div class="ctrl-row" data-tip="deltaE">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">相近色自动合并 (ΔE 阈值) <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valDeltaE">4</span>
+                </div>
+                <input type="range" id="deltaE" min="0" max="25" step="1" value="4" />
+              </div>
+            </div>
+          </section>
+
+          <!-- 阶段三 -->
+          <section class="accordion open">
+            <div class="accordion-head" onclick="this.parentElement.classList.toggle('open')">
+              <div class="acc-title"><span class="stage-dot dot-3"></span>阶段三：SVG 矢量化与导出</div>
+              <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="accordion-body">
+              <div class="ctrl-row" data-tip="simplify">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">路径平滑与简化容差 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valSimplify">0.85 px</span>
+                </div>
+                <input type="range" id="simplify" min="0.4" max="3.5" step="0.05" value="0.85" />
+              </div>
+
+              <div class="ctrl-row" data-tip="cornerAngle">
+                <div class="ctrl-label">
+                  <span class="ctrl-name">尖角保护阈值 <span class="q-badge">?</span></span>
+                  <span class="ctrl-val tabular" id="valCornerAngle">120°</span>
+                </div>
+                <input type="range" id="cornerAngle" min="60" max="150" step="1" value="120" />
+              </div>
+
+              <div class="ctrl-row" data-tip="groupByColor">
+                <div class="toggle-row">
+                  <span class="ctrl-name" style="font-size:12px; font-weight:500;">按颜色分组 &lt;g&gt; (Lumina推荐) <span class="q-badge">?</span></span>
+                  <label class="switch"><input type="checkbox" id="groupByColor" checked /><span class="switch-track"></span></label>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 底部常驻导出栏（双模式共享） -->
+      <div class="sticky-export-footer">
+        <button class="btn btn-primary export-cta" id="btnExportSvg" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="exportSvgLabel">导出干净 SVG (Lumina 专用)</span>
+        </button>
+        <div class="export-sub-row">
+          <button class="btn btn-sm" id="btnExportPng" disabled style="flex:1;">导出净化 PNG</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== 中央画布舞台 ==================== -->
+    <section class="canvas-stage">
+
+      <!-- 顶部悬浮视图模式切换条（带滑动胶囊） -->
+      <div class="floating-view-bar" id="viewSegmented">
+        <div class="segmented-indicator" id="viewIndicator"></div>
+        <button class="seg-btn active" data-view="compare">对比滑块</button>
+        <button class="seg-btn" data-view="svg">最终 SVG</button>
+        <button class="seg-btn" data-view="cleaned">清洗去杂图</button>
+        <button class="seg-btn" data-view="original">原始图片</button>
+        <button class="seg-btn" data-view="wireframe">矢量线框</button>
+      </div>
+
+      <!-- 顶部悬浮处理进度胶囊 -->
+      <div class="progress-pill" id="progressPill">
+        <div class="progress-top">
+          <div class="spinner"></div>
+          <span id="progressText">① 保边去噪锐化...</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+
+      <!-- 交互视口 -->
+      <div class="viewport" id="viewport">
+
+        <!-- 画廊式空状态上传引导（无默认示例图） -->
+        <div class="empty-gallery" id="emptyGallery">
+          <div class="empty-card" id="emptyCard">
+            <div class="floating-layers-icon">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2" fill="rgba(37,99,235,0.12)"/>
+                <polyline points="2 12 12 17 22 12"/>
+                <polyline points="2 17 12 22 22 17"/>
+              </svg>
+            </div>
+            <div class="empty-title">拖入图片，立即生成 Lumina 零缝隙 SVG</div>
+            <div class="empty-sub">专为 3D 打印多色叠色打造 · 自动去噪去杂边 · 最高 64 色智能精简 · 原图 1:1 尺寸输出</div>
+            <button type="button" class="btn btn-primary" style="padding:10px 22px; font-size:13.5px; border-radius:10px;">
+              ⬆️ 选择本地图片
+            </button>
+            <div class="cap-pills">
+              <span class="cap-pill">点击选择</span>
+              <span class="cap-pill">拖拽图片到窗口任意位置</span>
+              <span class="cap-pill">Ctrl / Cmd + V 剪贴板粘贴</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 缩放与平移舞台 -->
+        <div class="viewport-transform bg-checker" id="viewportTransform" style="display:none;">
+          <div class="layer-stack">
+            <canvas id="canvasOriginal"></canvas>
+            <canvas id="canvasCleaned" style="display:none;"></canvas>
+            <div class="svg-container" id="svgContainer"></div>
+
+            <div class="compare-clip" id="compareClip" style="display:none;">
+              <canvas id="canvasCompareLeft"></canvas>
+            </div>
+            <div class="compare-divider" id="compareDivider">
+              <div class="compare-handle">⇄</div>
+            </div>
+            <div class="compare-tag left" id="tagLeft">原图</div>
+            <div class="compare-tag right" id="tagRight">净化 SVG</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部悬浮控制 Dock -->
+      <div class="floating-dock">
+        <div class="dock-group">
+          <button class="dock-btn" id="btnZoomOut" title="缩小">−</button>
+          <span class="dock-btn tabular" id="zoomText" style="min-width:46px; text-align:center; cursor:default;">100%</span>
+          <button class="dock-btn" id="btnZoomIn" title="放大">+</button>
+          <button class="dock-btn" id="btnZoomFit">适应</button>
+        </div>
+        <div class="dock-divider"></div>
+        <div class="dock-group" id="backdropSwitcher">
+          <button class="dock-btn active" data-bg="checker">浅棋盘</button>
+          <button class="dock-btn" data-bg="white">纯白</button>
+          <button class="dock-btn" data-bg="dark">暗房</button>
+        </div>
+        <div class="dock-divider"></div>
+        <div class="dock-metrics tabular" id="dockMetrics">
+          <span>等待导入图片</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 右侧智能色板面板 ==================== -->
+    <aside class="panel-right" id="panelRight">
+      <div class="palette-header">
+        <div class="palette-top">
+          <div class="palette-title-wrap">
+            <span>智能色板</span>
+            <span class="palette-count tabular" id="paletteBadge">0 色</span>
+          </div>
+          <div class="palette-tools">
+            <button class="btn btn-ghost btn-icon" id="btnUndo" disabled title="撤销 (Ctrl+Z)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" id="btnRedo" disabled title="重做 (Ctrl+Shift+Z)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" id="btnResetPalette" disabled title="重置色板">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="palette-quick-bar">
+          <button class="btn btn-sm" id="btnPruneRare" disabled style="flex:1;">🧹 清理极少色 (&lt;0.2%)</button>
+          <button class="btn btn-sm" id="btnSelectAll" disabled>全选</button>
+        </div>
+      </div>
+
+      <div class="palette-list" id="paletteList">
+        <div class="palette-empty">导入图片后，这里将展示智能提取的纯净色板，支持点击改色、勾选合并与一键去底。</div>
+      </div>
+
+      <!-- 底部滑出合并栏 -->
+      <div class="merge-floating-bar" id="mergeBar">
+        <span style="font-size:12px; font-weight:600;" id="mergeBarText">已选 2 种颜色</span>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm" id="btnCancelMerge" style="background:rgba(255,255,255,0.12); color:#fff; border-color:transparent;">取消</button>
+          <button class="btn btn-primary btn-sm" id="btnConfirmMerge">合并颜色</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 全窗口拖拽蒙层 -->
+  <div class="drag-overlay" id="dragOverlay">
+    <div class="drag-box">
+      <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <div style="font-size:19px; font-weight:700; color:var(--text-primary);">松开鼠标，立即净化转换</div>
+      <div style="font-size:13px; color:var(--text-secondary);">支持 PNG / JPG / WEBP · 纯本地极速计算</div>
+    </div>
+  </div>
+
+  <!-- 全局悬浮参数说明书 -->
+  <div class="global-tooltip" id="globalTooltip"></div>
+
+  <!-- Toast 堆叠容器 -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script>
+    // ==================== 12 套精选预设与中英双语 AI 前置修图词 ====================
+    const PRESETS = [
+      {
+        id: 'high_fidelity_64', category: 'fidelity', flagship: true, emoji: '💎',
+        name: '高保真·高细节', tag: '🔥 最高64色',
+        desc: '适配 Lumina 64色叠色，保留发丝五官，自动忽略极少杂色',
+        s: { maxColors: 64, maxRes: '1600', denoise: 1, sharpen: 25, contrast: 5, saturation: 8, fringe: true, fringeIter: 1, protectLines: true, minColorPct: 0.15, speckleScale: 0.6, deltaE: 4, simplify: 0.85, cornerAngle: 120 },
+        promptZh: '请将这张图片高清重绘并清洗为极度干净的「高保真分层平涂矢量插画」，用于 Lumina Studio 2 的 3D 打印多色叠色（最高 64 色）。严格保留原图构图、人物五官、文字、发丝与服饰细节；彻底去除纸张颗粒、JPEG 压缩噪点、模糊、网点与软喷枪渐变；所有光影过渡改用边缘锐利、界限分明的分层平涂色块表达，零抗锯齿脏边、零零星杂点、无水印。',
+        promptEn: 'Clean and redraw this image into an ultra-crisp, high-fidelity stepped flat-color vector-style illustration optimized for Lumina Studio 2 64-color 3D printing. Strictly preserve composition, faces, text, hair strands, and outfit details. Completely remove paper grain, JPEG artifacts, blur, halftones, and soft airbrush gradients. Convert shading into sharp-edged stepped flat color layers with zero muddy anti-aliasing fringes or stray speckles. No watermark.'
+      },
+      {
+        id: 'anime_fine_32', category: 'fidelity', emoji: '🎨',
+        name: '动漫精细叠色', tag: '最高32色',
+        desc: '细腻光影层次，兼顾高画质与纯净平涂色块',
+        s: { maxColors: 32, maxRes: '1400', denoise: 2, sharpen: 30, contrast: 8, saturation: 12, fringe: true, fringeIter: 2, protectLines: true, minColorPct: 0.2, speckleScale: 0.8, deltaE: 6, simplify: 1.0, cornerAngle: 118 },
+        promptZh: '请将这张图片清洗优化为干净精致的「动漫赛璐璐多色平涂插画」（控制在约 24–32 种纯净色彩）。完整保留角色五官、表情、发型轮廓与核心装饰；将柔和渐变、柔光特效与杂乱笔触整理为 3–4 阶清晰的硬边阴影与高光色块；线稿锐利连贯，彻底去除噪点与灰边，色彩通透饱和，直接适配 SVG 矢量化。',
+        promptEn: 'Refine this image into a crisp anime cel-shaded flat-color illustration using around 24-32 clean solid colors. Preserve character faces, expressions, hair silhouettes, and key ornaments. Replace soft gradients, bloom glow, and painterly brushwork with 3-4 distinct hard-edged shadow and highlight color blocks. Sharp clean lineart, zero JPEG noise, zero muddy fringes.'
+      },
+      {
+        id: 'fdm_4color', category: 'flat', emoji: '🌈',
+        name: '4色极简 FDM', tag: '4色',
+        desc: '经典4色 AMS/RYBW，色块大且极干净',
+        s: { maxColors: 4, maxRes: '1200', denoise: 3, sharpen: 40, contrast: 20, saturation: 18, fringe: true, fringeIter: 3, protectLines: true, minColorPct: 0.5, speckleScale: 1.4, deltaE: 12, simplify: 1.4, cornerAngle: 115 },
+        promptZh: '请将这张图片提炼重绘为「极简 4 色纯平丝网印刷海报风格」，专为 4 色 FDM 3D 打印设计。严格保留主体轮廓、构图与识别度，全图仅使用 4 种高对比度纯平实色（无渐变、无透明叠加、无软阴影）；大幅简化零碎小点与细密纹理，色块大而完整、边界锋利如矢量刀切。',
+        promptEn: 'Simplify and redraw this image into a bold minimalist 4-color flat screen-print poster style for 4-color FDM 3D printing. Preserve main subject silhouette and composition using strictly 4 high-contrast solid flat colors with zero gradients, zero halftones, and zero soft shading. Large, clean, razor-sharp vector shapes with no stray speckles.'
+      },
+      {
+        id: 'constructivist', category: 'flat', emoji: '📐',
+        name: '几何海报/构成主义', tag: '6色',
+        desc: '直线锐利，彻底洗净复古纸纹与噪点',
+        s: { maxColors: 6, maxRes: '1200', denoise: 3, sharpen: 45, contrast: 18, saturation: 15, fringe: true, fringeIter: 2, protectLines: true, minColorPct: 0.35, speckleScale: 1.1, deltaE: 10, simplify: 1.1, cornerAngle: 130 },
+        promptZh: '请将这张图片彻底洗净并重绘为「无做旧、纯平现代矢量构成主义几何海报」（约 5–6 种纯平实色）。严格保留原有文字、几何射线、主体造型与构图比例；100% 去除复古纸张颗粒、斑驳做旧纹理、泛黄污渍与油墨噪点；所有色块填充均匀纯色，直线笔直、拐角锐利如原生矢量稿。',
+        promptEn: 'Restore and redraw this image into a pristine, brand-new flat vector constructivist geometric poster using 5-6 solid flat colors. Strictly preserve all typography, geometric rays, subject shapes, and layout. Completely remove vintage paper grain, distressed textures, stains, and ink speckles. Uniform solid fills with razor-sharp straight lines and crisp corners.'
+      },
+      {
+        id: 'comic_jojo', category: 'anime', emoji: '💥',
+        name: '美漫/JOJO硬核漫画', tag: '8色',
+        desc: '强化纯黑轮廓线与硬朗阴影，去脏边极强',
+        s: { maxColors: 8, maxRes: '1400', denoise: 2, sharpen: 50, contrast: 25, saturation: 15, fringe: true, fringeIter: 3, protectLines: true, minColorPct: 0.3, speckleScale: 1.0, deltaE: 9, simplify: 1.0, cornerAngle: 125 },
+        promptZh: '请将这张图片清洗优化为「高对比硬核美漫 / JOJO 矢量漫画风格」（约 6–8 种纯平实色）。完整保留人物神态、硬朗阴影与拟声词构图；强化纯黑粗轮廓线与利落的纯黑阴影块，去除零碎网点、飞白喷溅噪点、纸纹与灰蒙蒙的抗锯齿过渡边；其余色块全部改为鲜明饱和的硬边平涂色。',
+        promptEn: 'Clean and redraw this image into a high-contrast comic / JOJO bold ink vector style using 6-8 solid flat colors. Preserve character expressions, dramatic angular shadows, and stylized text. Strengthen crisp solid black ink outlines and solid black shadow shapes; remove messy halftone dots, splatter noise, paper grain, and muddy gray anti-aliased edges.'
+      },
+      {
+        id: 'anime_cel', category: 'anime', emoji: '✨',
+        name: '二次元赛璐璐插画', tag: '16色',
+        desc: '干净平涂赛璐璐，清晰区分阴影色阶',
+        s: { maxColors: 16, maxRes: '1400', denoise: 2, sharpen: 30, contrast: 10, saturation: 12, fringe: true, fringeIter: 2, protectLines: true, minColorPct: 0.25, speckleScale: 0.9, deltaE: 7, simplify: 1.05, cornerAngle: 118 },
+        promptZh: '请将这张图片转为干净清爽的「标准二次元赛璐璐动画平涂风格」（控制在 12–16 种纯平色彩）。严格保留角色脸型、眼睛、发型、服装与构图；去掉柔和腮红晕染、水彩厚涂笔触、柔光滤镜与模糊边缘，改为干净明确的 2 阶硬边赛璐璐明暗色块；线条清晰连贯，零噪点、零杂色边。',
+        promptEn: 'Convert and clean this image into a crisp anime cel-shaded flat illustration using 12-16 solid flat colors. Strictly preserve character faces, eyes, hair, outfits, and composition. Remove soft blush airbrushing, painterly brushwork, glow filters, and blurry edges, replacing them with clean 2-tone hard-edged cel shading. Sharp continuous lineart, zero noise.'
+      },
+      {
+        id: 'multi_6_8', category: 'flat', emoji: '🎯',
+        name: '6-8色精致叠色', tag: '8色',
+        desc: '多色耗材性价比甜点区，色彩过渡自然',
+        s: { maxColors: 8, maxRes: '1200', denoise: 2, sharpen: 35, contrast: 12, saturation: 12, fringe: true, fringeIter: 2, protectLines: true, minColorPct: 0.35, speckleScale: 1.0, deltaE: 9, simplify: 1.15, cornerAngle: 115 },
+        promptZh: '请将这张图片优化为「6–8 色精致分层矢量插画」，专为多色 3D 打印甜点区调校。保留原图构图与主体细节，将所有复杂渐变统一归纳为 6–8 种和谐、区分度清晰的纯平实色块；色块边缘硬朗整齐，彻底消除噪点、微弱杂色与过渡灰边，呈现干净高级的矢量版画质感。',
+        promptEn: 'Clean and stylize this image into a refined 6-8 color layered flat vector illustration optimized for multi-color 3D printing. Preserve original composition and key subject details while consolidating all gradients into 6-8 harmonious, clearly separated solid flat colors. Crisp hard edges, zero noise, zero stray speckles.'
+      },
+      {
+        id: 'logo_flat', category: 'flat', emoji: '🛡️',
+        name: 'Logo/徽章/扁平图标', tag: '6色',
+        desc: '尖角直角强保护，纯平边界超锋利',
+        s: { maxColors: 6, maxRes: '1200', denoise: 2, sharpen: 50, contrast: 15, saturation: 10, fringe: true, fringeIter: 3, protectLines: true, minColorPct: 0.3, speckleScale: 1.1, deltaE: 10, simplify: 0.9, cornerAngle: 135 },
+        promptZh: '请将这张图片重绘为「极度精准的纯平矢量 Logo / 徽章设计稿」（约 4–6 种纯平实色）。严格保持原有图形对称性、文字字体与几何比例；彻底去除投影、立体倒角、金属渐变反光、背景噪点与锯齿毛边；所有曲线顺滑精准、尖角与直角锋利如原生矢量图，背景纯白干净。',
+        promptEn: 'Redraw this image as an ultra-precise flat vector logo / emblem design using 4-6 solid flat colors. Strictly preserve symmetry, typography, and geometric proportions. Completely remove drop shadows, 3D bevels, metallic gradients, compression noise, and jagged edges. Razor-sharp corners, smooth geometric curves, pure flat fills on a clean solid background.'
+      },
+      {
+        id: 'bw_woodcut', category: 'flat', emoji: '🖤',
+        name: '黑白版画/剪纸线稿', tag: '2色',
+        desc: '纯粹黑白高对比，零灰边零杂点',
+        s: { maxColors: 2, maxRes: '1400', denoise: 2, sharpen: 60, contrast: 45, saturation: -30, fringe: true, fringeIter: 3, protectLines: true, minColorPct: 0.5, speckleScale: 1.0, deltaE: 15, simplify: 1.0, cornerAngle: 120 },
+        promptZh: '请将这张图片转为「纯黑白 2 色木刻版画 / 剪纸矢量线稿」。全图只能包含纯黑（#000000）和纯白（#FFFFFF）两种颜色，严禁出现任何灰色过渡、抗锯齿灰边、素描排线杂点或纸张底纹；严格保留主体轮廓、五官与核心结构，线条粗细均匀有力、边界极度锐利。',
+        promptEn: 'Convert this image into a pure 2-color black-and-white linocut / paper-cut vector artwork. Use strictly pure black (#000000) and pure white (#FFFFFF) only—absolutely no gray tones, no anti-aliased gray fringes, no sketchy noise, and no paper texture. Preserve subject silhouette and key features with bold, razor-sharp edges.'
+      },
+      {
+        id: 'vintage_clean', category: 'anime', emoji: '🧹',
+        name: '老图/复古噪点洗净', tag: '8色',
+        desc: '强力保边去噪，专治纸纹与压缩模糊',
+        s: { maxColors: 8, maxRes: '1200', denoise: 4, sharpen: 35, contrast: 18, saturation: 12, fringe: true, fringeIter: 3, protectLines: true, minColorPct: 0.4, speckleScale: 1.3, deltaE: 11, simplify: 1.25, cornerAngle: 118 },
+        promptZh: '请对这张带有复古做旧、纸纹或严重压缩模糊的老图进行「彻底修复与矢量平涂化翻新」（约 6–8 种干净纯色）。忠实还原原图的构图、主体与文字内容；100% 清除泛黄斑点、折痕、划痕、颗粒噪点、网纹与模糊重影；重建清晰锐利的硬边纯平色块，让画面焕然一新。',
+        promptEn: 'Fully restore and clean this noisy, vintage, or heavily compressed image into a brand-new flat vector-style illustration using 6-8 clean solid colors. Faithfully preserve original subject, composition, and text. Completely strip away yellowing, creases, scratches, paper grain, halftone dots, and JPEG blur. Rebuild crisp, hard-edged flat color blocks.'
+      },
+      {
+        id: 'photo_pop', category: 'anime', emoji: '🎭',
+        name: '照片转波普艺术海报', tag: '10色',
+        desc: '把实拍照片提炼为干净艺术平涂色块',
+        s: { maxColors: 10, maxRes: '1000', denoise: 4, sharpen: 30, contrast: 22, saturation: 25, fringe: true, fringeIter: 3, protectLines: false, minColorPct: 0.45, speckleScale: 1.5, deltaE: 11, simplify: 1.5, cornerAngle: 110 },
+        promptZh: '请将这张实拍照片艺术化重绘为「现代波普艺术 / 矢量海报平涂风格」（约 8–10 种高饱和纯平实色）。保持人物五官神态或主体的高度神似；将真实皮肤毛孔、照片噪点、虚化背景与复杂光影全部提炼为干净、流畅、边缘锐利的大块平涂色阶；色彩鲜明高级，无渐变、无杂点。',
+        promptEn: 'Transform this photograph into a bold modern pop-art flat vector poster illustration using 8-10 vibrant solid flat colors. Preserve strong likeness of the subject and facial features while abstracting skin pores, photographic grain, bokeh blur, and complex lighting into smooth, crisp, hard-edged flat color shapes. No soft gradients, no tiny speckles.'
+      },
+      {
+        id: 'micro_detail', category: 'fidelity', emoji: '🔬',
+        name: '超精细微细节', tag: '24色',
+        desc: '高分辨率保留小文字与精细花纹装饰',
+        s: { maxColors: 24, maxRes: '1600', denoise: 1, sharpen: 35, contrast: 8, saturation: 8, fringe: true, fringeIter: 1, protectLines: true, minColorPct: 0.15, speckleScale: 0.55, deltaE: 5, simplify: 0.8, cornerAngle: 122 },
+        promptZh: '请将这张图片高清清洗为「超精细矢量微细节平涂插画」（约 20–24 种纯净实色）。最大限度保留原图的精细线条、微小文字、花纹装饰与瞳孔高光；彻底去除压缩噪点、柔边光晕、半透明渐变与边缘抗锯齿脏色；所有微小细节都用边缘极其锋利的纯平色块精确勾勒，无杂点、无水印。',
+        promptEn: 'Clean and upscale this image into an ultra-detailed flat vector illustration using 20-24 crisp solid colors. Maximally preserve fine linework, tiny text, intricate ornaments, and eye highlights. Completely eliminate compression noise, soft glow, semi-transparent gradients, and muddy anti-aliased edges. Render every fine detail as razor-sharp solid flat color shapes.'
+      }
+    ];
+
+    // ==================== 高级模式全参数悬浮说明书 ====================
+    const TOOLTIPS = {
+      maxRes: { title: '处理分辨率上限', what: '决定内部清洗和矢量化时的工作边长（导出 SVG 始终严格保持原图 1:1 尺寸）。', effect: '调高：保留发丝与微小文字，耗时略增；调低：处理极快且自带平滑。', tip: 'Lumina 64色高保真推荐 1600px；普通海报选 1200px。' },
+      denoise: { title: '保边去噪平涂 (Denoise)', what: '使用双边保边滤波抹平纸纹、JPEG 噪点与轻微渐变，同时锁住色块边界不糊。', effect: '调高：色块更纯平干净；调低：保留更多细腻笔触。', tip: '高保真插画选 1；老海报/实拍照片推荐 3–4。' },
+      sharpen: { title: '清晰度与边缘锐化', what: '在色彩量化前增强色块边缘阶跃感，让模糊轮廓变得干脆利落。', effect: '调高：文字与线条更锋利；调低：边缘过渡更柔和。', tip: '插画推荐 25%–35%；漫画/Logo 推荐 45%–55%。' },
+      contrast: { title: '对比度', what: '拉开画面亮部与暗部的明暗反差。', effect: '调高：暗部更沉、亮部更净；调低：画面更柔和。', tip: '高保真保持 5%–10%；黑白版画可拉高至 45%。' },
+      saturation: { title: '饱和度', what: '调整画面色彩鲜艳度（负值降低鲜艳度）。', effect: '调高：色块更鲜亮；调低：颜色偏素雅。', tip: 'FDM 叠色视觉略偏暗，+8%~15% 成品更出彩。' },
+      maxColors: { title: '目标颜色数上限 (CIELAB)', what: '允许提取的最大颜色数（最高支持 Lumina Studio 2 的 64 色）。', effect: '调高：还原更丰富光影层次；调低：画面更极简。', tip: '此为上限值！配合「极少占比杂色自动忽略」，简单图绝不强行凑满。' },
+      fringe: { title: '消除抗锯齿杂边 (Fringe Killer)', what: '识别夹在两个纯色块之间的 1–2px 过渡脏色并将其吸附至主色。', effect: '开启：显著消除黑线旁灰边与色块交界杂色条；关闭：保留原始边界。', tip: '强烈建议开启，专治 Vector Magic 常见的杂边问题。' },
+      fringeIter: { title: '杂边消除迭代强度', what: '控制抗锯齿杂边清理的扫描遍数。', effect: '调高：清理更宽的模糊过渡边；调低：更温和地保护细微过渡。', tip: '高保真选 1 次；普通海报/Logo 推荐 2–3 次。' },
+      protectLines: { title: '护线模式（保护细黑线）', what: '自动跳过亮度极低的深色线稿像素（L* < 28），防止动漫细黑线被误擦。', effect: '开启：发丝与五官细线完好无损；关闭：允许清理深色过渡像素。', tip: '二次元与漫画务必开启；无黑线实拍照片可关闭。' },
+      minColorPct: { title: '极少占比杂色自动忽略', what: '将全图面积占比低于该阈值的零星杂色，自动并入色差最近的主色。', effect: '调高：激进精简色板；设为 0%：保留所有提取出的微小颜色。', tip: '64色高保真推荐 0.15%，既保高光又踢掉无意义杂色。' },
+      speckleScale: { title: '0.4mm 基准杂点过滤倍率', what: '以 0.4mm 喷嘴标准为基准（1.0x），吞并打印不出来的孤立微小“杂色小岛”。', effect: '调高：清理更彻底、路径更少；调低：保留更微小的点状细节。', tip: '高保真选 0.6x；标准海报选 1.0x；极简 4 色选 1.4x。' },
+      deltaE: { title: '相近色自动合并 (ΔE 阈值)', what: '自动合并 CIELAB 感知色差小于阈值的极相近颜色对。', effect: '调高：合并更激进；调低（如 4–6）：保留细腻同色系过渡。', tip: '64色高保真推荐 4–5；普通海报推荐 9–12。' },
+      simplify: { title: '路径平滑与简化容差', what: '控制共享边界弧的 Douglas-Peucker 简化程度，消除像素锯齿。', effect: '调高：线条更顺滑、体积更小；调低：更紧贴原始像素轮廓。', tip: '高保真推荐 0.8–1.0 px；极简大色块推荐 1.2–1.5 px。' },
+      cornerAngle: { title: '尖角保护阈值', what: '决定拐点保持锋利直线还是拟合为平滑贝塞尔曲线的角度分界线。', effect: '调高：更多拐点保持锐利尖角；调低：更多拐角平滑成圆弧。', tip: '几何海报与 Logo 推荐 125°–135°；常规插画推荐 118°–120°。' },
+      groupByColor: { title: '按颜色分组 <g> (Lumina 推荐)', what: '将同一颜色的所有路径整合进独立的 <g data-color="#HEX"> 图层组。', effect: '开启：结构清晰，Lumina Studio 2 识别图层更快更准。', tip: '建议始终开启。' }
+    };
+
+    // ==================== 全局应用状态 ====================
+    const state = {
+      uiMode: 'wizard',
+      activePresetId: 'high_fidelity_64',
+      activeCategory: 'all',
+      promptLang: 'zh',
+      sourceImg: null,
+      fileName: '',
+      origW: 0,
+      origH: 0,
+      workW: 0,
+      workH: 0,
+      originalImageData: null,
+      preprocessedData: null,
+      palette: [],
+      labels: null,
+      basePalette: [],
+      baseLabels: null,
+      history: [],
+      historyIdx: -1,
+      removedSpeckles: 0,
+      prunedColorsCount: 0,
+      svgString: '',
+      svgPathCount: 0,
+      selectedIndices: new Set(),
+      viewMode: 'compare',
+      backdrop: 'checker',
+      compareRatio: 0.5,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      runId: 0,
+      debounceTimer: null
+    };
+
+    const $ = id => document.getElementById(id);
+
+    // ==================== 弹簧滑动胶囊指示器 ====================
+    function updateSliderIndicator(containerEl, indicatorEl) {
+      const activeBtn = containerEl.querySelector('.seg-btn.active');
+      if (!activeBtn || !indicatorEl) return;
+      indicatorEl.style.width = activeBtn.offsetWidth + 'px';
+      indicatorEl.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+    }
+
+    function syncAllIndicators() {
+      updateSliderIndicator($('modeSegmented'), $('modeIndicator'));
+      updateSliderIndicator($('viewSegmented'), $('viewIndicator'));
+    }
+
+    // ==================== 颜色空间与通用工具 ====================
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      return m ? { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) } : { r: 0, g: 0, b: 0 };
+    }
+
+    function rgbToLab(r, g, b) {
+      let R = r / 255, G = g / 255, B = b / 255;
+      R = R > 0.04045 ? Math.pow((R + 0.055) / 1.055, 2.4) : R / 12.92;
+      G = G > 0.04045 ? Math.pow((G + 0.055) / 1.055, 2.4) : G / 12.92;
+      B = B > 0.04045 ? Math.pow((B + 0.055) / 1.055, 2.4) : B / 12.92;
+      let X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+      let Y = (R * 0.2126 + G * 0.7152 + B * 0.0722) / 1.00000;
+      let Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+      const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + 16 / 116;
+      X = f(X); Y = f(Y); Z = f(Z);
+      return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+    }
+
+    function labDistSq(l1, l2) {
+      const dL = l1[0] - l2[0], da = l1[1] - l2[1], db = l1[2] - l2[2];
+      return dL * dL + da * da + db * db;
+    }
+
+    async function copyText(text) {
+      if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (e) {}
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    function showToast(msg, type = 'info') {
+      const el = document.createElement('div');
+      el.className = 'toast' + (type === 'success' ? ' success' : '');
+      el.textContent = msg;
+      $('toastStack').appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        el.style.transition = 'all 0.2s ease';
+        setTimeout(() => el.remove(), 220);
+      }, 2400);
+    }
+
+    const nextFrame = () => new Promise(r => setTimeout(r, 16));
+
+    function setProgress(active, text = '', pct = 0) {
+      $('progressPill').classList.toggle('active', active);
+      if (text) $('progressText').textContent = text;
+      $('progressFill').style.width = pct + '%';
+    }
+
+    // ==================== 滑块进度条填充渲染 ====================
+    function updateRangeTracks() {
+      document.querySelectorAll('input[type="range"]').forEach(el => {
+        const min = parseFloat(el.min), max = parseFloat(el.max), val = parseFloat(el.value);
+        const pct = ((val - min) / (max - min)) * 100;
+        el.style.setProperty('--pct', pct + '%');
+      });
+    }
+
+    // ==================== 预设与 AI 提示词 UI ====================
+    function renderPresets() {
+      const grid = $('presetGrid');
+      const sel = $('advPresetSelect');
+      grid.innerHTML = '';
+      if (sel.options.length === 0) {
+        PRESETS.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `${p.emoji} ${p.name} (${p.tag})`;
+          sel.appendChild(opt);
+        });
+      }
+      sel.value = state.activePresetId;
+
+      const filtered = state.activeCategory === 'all'
+        ? PRESETS
+        : PRESETS.filter(p => p.category === state.activeCategory);
+
+      filtered.forEach(p => {
+        const card = document.createElement('div');
+        card.className = 'preset-card' + (p.flagship ? ' flagship' : '') + (state.activePresetId === p.id ? ' active' : '');
+        card.innerHTML = `
+          <div class="preset-top">
+            <div class="preset-title-wrap"><span>${p.emoji}</span><span>${p.name}</span></div>
+            <span class="preset-tag">${p.tag}</span>
+          </div>
+          <div class="preset-desc">${p.desc}</div>
+          <div class="preset-footer">
+            <button type="button" class="mini-copy-btn">📋 修图词</button>
+          </div>
+        `;
+        card.addEventListener('click', e => {
+          const copyBtn = e.target.closest('.mini-copy-btn');
+          if (copyBtn) {
+            e.stopPropagation();
+            copyPresetPrompt(p.id, state.promptLang, copyBtn);
+            return;
+          }
+          applyPreset(p.id);
+        });
+        grid.appendChild(card);
+      });
+
+      updatePromptBox();
+    }
+
+    function updatePromptBox() {
+      const preset = PRESETS.find(p => p.id === state.activePresetId) || PRESETS[0];
+      $('aiPromptTitle').textContent = `前置 AI 修图词 · ${preset.name}`;
+      $('promptTextarea').value = state.promptLang === 'en' ? preset.promptEn : preset.promptZh;
+      document.querySelectorAll('#promptLangSwitch .lang-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.lang === state.promptLang);
+      });
+    }
+
+    async function copyPresetPrompt(presetId, lang, btnEl = null) {
+      const preset = PRESETS.find(p => p.id === presetId) || PRESETS[0];
+      const text = lang === 'en' ? preset.promptEn : preset.promptZh;
+      const ok = await copyText(text);
+      if (!ok) {
+        showToast('复制失败，请手动选中文本框复制');
+        return;
+      }
+      showToast(`已复制「${preset.name}」${lang === 'en' ? '英文' : '中文'} AI 修图提示词`, 'success');
+      if (btnEl) {
+        const orig = btnEl.innerHTML;
+        btnEl.classList.add('copied');
+        btnEl.innerHTML = '✓ 已复制';
+        setTimeout(() => {
+          btnEl.classList.remove('copied');
+          btnEl.innerHTML = orig;
+        }, 1500);
+      }
+    }
+
+    function applyPreset(id, silent = false) {
+      const preset = PRESETS.find(p => p.id === id);
+      if (!preset) return;
+      state.activePresetId = id;
+      const s = preset.s;
+
+      $('maxRes').value = s.maxRes;
+      $('denoise').value = s.denoise;
+      $('sharpen').value = s.sharpen;
+      $('contrast').value = s.contrast;
+      $('saturation').value = s.saturation;
+      $('maxColors').value = s.maxColors;
+      $('fringe').checked = s.fringe;
+      $('fringeIter').value = s.fringeIter;
+      $('protectLines').checked = s.protectLines;
+      $('minColorPct').value = s.minColorPct;
+      $('speckleScale').value = s.speckleScale;
+      $('deltaE').value = s.deltaE;
+      $('simplify').value = s.simplify;
+      $('cornerAngle').value = s.cornerAngle;
+
+      renderPresets();
+      syncControlsUI();
+      if (!silent) showToast(`已切换预设：${preset.emoji} ${preset.name}`);
+      if (state.sourceImg) runPipeline(1);
+    }
+
+    function syncControlsUI() {
+      $('valDenoise').textContent = $('denoise').value;
+      $('valSharpen').textContent = $('sharpen').value + '%';
+      $('valContrast').textContent = $('contrast').value + '%';
+      $('valSaturation').textContent = $('saturation').value + '%';
+      $('valMaxColors').textContent = $('maxColors').value + ' 色';
+      $('valFringeIter').textContent = $('fringeIter').value + ' 次';
+      $('valMinColorPct').textContent = parseFloat($('minColorPct').value).toFixed(2) + '%';
+      $('valSpeckleScale').textContent = parseFloat($('speckleScale').value).toFixed(1) + 'x';
+      $('valDeltaE').textContent = $('deltaE').value;
+      $('valSimplify').textContent = parseFloat($('simplify').value).toFixed(2) + ' px';
+      $('valCornerAngle').textContent = $('cornerAngle').value + '°';
+
+      const mc = $('maxColors').value;
+      $('wizColorCapLabel').textContent = mc + ' 色';
+      document.querySelectorAll('#wizColorPills .pill-opt').forEach(b => {
+        b.classList.toggle('active', b.dataset.val === mc);
+      });
+
+      const dn = parseInt($('denoise').value, 10);
+      const fi = parseInt($('fringeIter').value, 10);
+      const sp = parseFloat($('speckleScale').value);
+      const de = parseFloat($('deltaE').value);
+      let cleanLv = 'standard';
+      if (dn <= 1 && fi <= 1 && sp <= 0.7 && de <= 5) cleanLv = 'light';
+      else if (dn >= 3 || sp >= 1.3 || de >= 12) cleanLv = 'strong';
+      document.querySelectorAll('#wizCleanSeg .clean-seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.clean === cleanLv);
+      });
+
+      updateRangeTracks();
+    }
+
+    // ==================== 阶段一：预处理（完整保留 Alpha 透明通道） ====================
+    function runStage1(srcData, w, h) {
+      const denoiseIter = parseInt($('denoise').value, 10);
+      const sharpenAmt = parseInt($('sharpen').value, 10) / 100;
+      const contrastAmt = parseInt($('contrast').value, 10);
+      const satAmt = parseInt($('saturation').value, 10);
+
+      let buf = new Uint8ClampedArray(srcData.data);
+      let tmp = new Uint8ClampedArray(buf.length);
+
+      const sigmaSq = 2 * 30 * 30;
+      for (let it = 0; it < denoiseIter; it++) {
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
+            const idx = (y * w + x) * 4;
+            const ca = buf[idx + 3];
+            if (ca < 128) {
+              tmp[idx] = buf[idx]; tmp[idx + 1] = buf[idx + 1]; tmp[idx + 2] = buf[idx + 2]; tmp[idx + 3] = ca;
+              continue;
+            }
+            const cr = buf[idx], cg = buf[idx + 1], cb = buf[idx + 2];
+            let sr = 0, sg = 0, sb = 0, swSum = 0;
+            for (let ny = y0; ny <= y1; ny++) {
+              for (let nx = x0; nx <= x1; nx++) {
+                const ni = (ny * w + nx) * 4;
+                if (buf[ni + 3] < 128) continue;
+                const nr = buf[ni], ng = buf[ni + 1], nb = buf[ni + 2];
+                const d2 = (nr - cr) ** 2 + (ng - cg) ** 2 + (nb - cb) ** 2;
+                const sp = (nx === x && ny === y) ? 2.0 : ((nx === x || ny === y) ? 1.0 : 0.7);
+                const wt = sp * Math.exp(-d2 / sigmaSq);
+                sr += nr * wt; sg += ng * wt; sb += nb * wt; swSum += wt;
+              }
+            }
+            tmp[idx] = sr / swSum; tmp[idx + 1] = sg / swSum; tmp[idx + 2] = sb / swSum; tmp[idx + 3] = ca;
+          }
+        }
+        buf.set(tmp);
+      }
+
+      if (sharpenAmt > 0) {
+        tmp.set(buf);
+        const k = sharpenAmt * 1.3;
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const idx = (y * w + x) * 4;
+            if (buf[idx + 3] < 128) continue;
+            const nIdx = [
+              ((y - 1) * w + x) * 4,
+              ((y + 1) * w + x) * 4,
+              (y * w + x - 1) * 4,
+              (y * w + x + 1) * 4
+            ];
+            for (let c = 0; c < 3; c++) {
+              let sum = buf[idx + c] * 2, wSum = 2;
+              for (let d = 0; d < 4; d++) {
+                if (buf[nIdx[d] + 3] >= 128) { sum += buf[nIdx[d] + c]; wSum++; }
+              }
+              const blur = sum / wSum;
+              tmp[idx + c] = buf[idx + c] + (buf[idx + c] - blur) * k;
+            }
+            tmp[idx + 3] = buf[idx + 3];
+          }
+        }
+        buf.set(tmp);
+      }
+
+      if (contrastAmt !== 0 || satAmt !== 0) {
+        const cf = (259 * (contrastAmt * 2.55 + 255)) / (255 * (259 - contrastAmt * 2.55));
+        const sf = 1 + satAmt / 100;
+        for (let i = 0; i < buf.length; i += 4) {
+          if (buf[i + 3] < 128) continue;
+          let r = buf[i], g = buf[i + 1], b = buf[i + 2];
+          if (contrastAmt !== 0) {
+            r = cf * (r - 128) + 128; g = cf * (g - 128) + 128; b = cf * (b - 128) + 128;
+          }
+          if (satAmt !== 0) {
+            const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = gray + (r - gray) * sf; g = gray + (g - gray) * sf; b = gray + (b - gray) * sf;
+          }
+          buf[i] = r; buf[i + 1] = g; buf[i + 2] = b;
+        }
+      }
+      return new ImageData(buf, w, h);
+    }
+
+    // ==================== 阶段二：CIELAB 64色聚类 + 护线去杂边 + 0.4mm杂点过滤 ====================
+    function runStage2(imgData, w, h) {
+      const kCap = parseInt($('maxColors').value, 10);
+      const deltaEThresh = parseFloat($('deltaE').value);
+      const minPct = parseFloat($('minColorPct').value) || 0;
+      const fringeOn = $('fringe').checked;
+      const fringeIter = parseInt($('fringeIter').value, 10);
+      const protectLines = $('protectLines').checked;
+      const speckleScale = parseFloat($('speckleScale').value) || 1.0;
+
+      const data = imgData.data;
+      const totalPx = w * h;
+
+      // 5-bit 直方图分桶（跳过透明像素）
+      const BUCKETS = 32768;
+      const bCnt = new Int32Array(BUCKETS);
+      const bR = new Float64Array(BUCKETS), bG = new Float64Array(BUCKETS), bB = new Float64Array(BUCKETS);
+      const pxBucket = new Int32Array(totalPx);
+      let opaqueCount = 0;
+
+      for (let i = 0; i < totalPx; i++) {
+        const idx = i * 4;
+        if (data[idx + 3] < 128) {
+          pxBucket[i] = -1;
+          continue;
+        }
+        opaqueCount++;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        pxBucket[i] = key;
+        bCnt[key]++; bR[key] += r; bG[key] += g; bB[key] += b;
+      }
+
+      const buckets = [];
+      for (let k = 0; k < BUCKETS; k++) {
+        if (bCnt[k] > 0) {
+          const r = bR[k] / bCnt[k], g = bG[k] / bCnt[k], b = bB[k] / bCnt[k];
+          buckets.push({ key: k, r, g, b, count: bCnt[k], lab: rgbToLab(r, g, b) });
+        }
+      }
+
+      const numB = buckets.length;
+      if (numB === 0 || opaqueCount === 0) {
+        return { labels: new Int32Array(totalPx).fill(-1), palette: [], removedSpeckles: 0, prunedColorsCount: 0 };
+      }
+      const actualK = Math.min(kCap, numB);
+
+      // 加权 K-Means++ 初始化
+      let maxI = 0;
+      for (let i = 1; i < numB; i++) if (buckets[i].count > buckets[maxI].count) maxI = i;
+      const centroids = [[...buckets[maxI].lab]];
+      const minDists = new Float32Array(numB).fill(Infinity);
+      const earlyStopSq = Math.max(9, deltaEThresh * deltaEThresh * 0.5);
+
+      for (let c = 1; c < actualK; c++) {
+        let wSum = 0, maxD = 0;
+        const lastC = centroids[c - 1];
+        for (let i = 0; i < numB; i++) {
+          const d = labDistSq(buckets[i].lab, lastC);
+          if (d < minDists[i]) minDists[i] = d;
+          if (minDists[i] > maxD) maxD = minDists[i];
+          wSum += minDists[i] * buckets[i].count;
+        }
+        if (maxD < earlyStopSq || wSum <= 0) break;
+        let rv = Math.random() * wSum, chosen = 0;
+        for (let i = 0; i < numB; i++) {
+          rv -= minDists[i] * buckets[i].count;
+          if (rv <= 0) { chosen = i; break; }
+        }
+        centroids.push([...buckets[chosen].lab]);
+      }
+
+      const kCount = centroids.length;
+      const bAssign = new Int32Array(numB);
+      for (let it = 0; it < 14; it++) {
+        const sL = new Float64Array(kCount), sA = new Float64Array(kCount), sB = new Float64Array(kCount), sW = new Float64Array(kCount);
+        let changed = false;
+        for (let i = 0; i < numB; i++) {
+          const lab = buckets[i].lab;
+          let bestK = 0, bestD = Infinity;
+          for (let k = 0; k < kCount; k++) {
+            const d = labDistSq(lab, centroids[k]);
+            if (d < bestD) { bestD = d; bestK = k; }
+          }
+          if (bAssign[i] !== bestK) { bAssign[i] = bestK; changed = true; }
+          const wt = buckets[i].count;
+          sL[bestK] += lab[0] * wt; sA[bestK] += lab[1] * wt; sB[bestK] += lab[2] * wt; sW[bestK] += wt;
+        }
+        for (let k = 0; k < kCount; k++) {
+          if (sW[k] > 0) {
+            centroids[k][0] = sL[k] / sW[k]; centroids[k][1] = sA[k] / sW[k]; centroids[k][2] = sB[k] / sW[k];
+          }
+        }
+        if (!changed) break;
+      }
+
+      const sR = new Float64Array(kCount), sG = new Float64Array(kCount), sB2 = new Float64Array(kCount), sW = new Float64Array(kCount);
+      for (let i = 0; i < numB; i++) {
+        const k = bAssign[i], b = buckets[i];
+        sR[k] += b.r * b.count; sG[k] += b.g * b.count; sB2[k] += b.b * b.count; sW[k] += b.count;
+      }
+
+      let palette = [];
+      const oldToNew = new Int32Array(kCount).fill(-1);
+      for (let k = 0; k < kCount; k++) {
+        if (sW[k] <= 0) continue;
+        const r = Math.round(sR[k] / sW[k]), g = Math.round(sG[k] / sW[k]), b = Math.round(sB2[k] / sW[k]);
+        oldToNew[k] = palette.length;
+        palette.push({ r, g, b, lab: rgbToLab(r, g, b) });
+      }
+
+      const bucketToPal = new Int32Array(BUCKETS);
+      for (let i = 0; i < numB; i++) bucketToPal[buckets[i].key] = oldToNew[bAssign[i]];
+      const labels = new Int32Array(totalPx);
+      for (let i = 0; i < totalPx; i++) labels[i] = pxBucket[i] < 0 ? -1 : bucketToPal[pxBucket[i]];
+
+      // 护线版抗锯齿杂边消除（跳过透明像素）
+      if (fringeOn && fringeIter > 0 && palette.length >= 3) {
+        const nextLabels = new Int32Array(labels);
+        for (let it = 0; it < fringeIter; it++) {
+          for (let y = 1; y < h - 1; y++) {
+            for (let x = 1; x < w - 1; x++) {
+              const i = y * w + x, c = labels[i];
+              if (c < 0) continue;
+              const pC = palette[c];
+              if (protectLines && pC.lab[0] < 28) continue;
+              const pairs = [[labels[i - w], labels[i + w]], [labels[i - 1], labels[i + 1]]];
+              for (const [a, b] of pairs) {
+                if (a >= 0 && b >= 0 && a !== b && a !== c && b !== c) {
+                  const pA = palette[a], pB = palette[b];
+                  const abR = pB.r - pA.r, abG = pB.g - pA.g, abB = pB.b - pA.b;
+                  const lenSq = abR * abR + abG * abG + abB * abB;
+                  if (lenSq > 600) {
+                    const t = ((pC.r - pA.r) * abR + (pC.g - pA.g) * abG + (pC.b - pA.b) * abB) / lenSq;
+                    if (t > 0.12 && t < 0.88) {
+                      const errSq = (pC.r - (pA.r + t * abR)) ** 2 + (pC.g - (pA.g + t * abG)) ** 2 + (pC.b - (pA.b + t * abB)) ** 2;
+                      if (errSq < 1200) { nextLabels[i] = t < 0.5 ? a : b; break; }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          labels.set(nextLabels);
+        }
+      }
+
+      // 0.4mm 喷嘴标准孤立杂点过滤
+      const baseArea = 22 * speckleScale;
+      const resRatio = Math.max(w, h) / 1200;
+      const minAreaPx = Math.max(2, Math.round(baseArea * resRatio * resRatio));
+      const removedSpeckles = removeSmallIslands(labels, w, h, minAreaPx);
+
+      // ΔE 相近色合并
+      let prunedColorsCount = 0;
+      if (deltaEThresh > 0 && palette.length > 2) {
+        const rMerge = mergeCloseColors(labels, palette, deltaEThresh);
+        palette = rMerge.palette;
+        prunedColorsCount += rMerge.mergedCount;
+      }
+
+      // 极少占比杂色自动忽略
+      if (minPct > 0 && palette.length > 2) {
+        const rPrune = pruneRareColors(labels, palette, minPct);
+        palette = rPrune.palette;
+        prunedColorsCount += rPrune.prunedCount;
+      }
+
+      const finalPalette = computePaletteStats(labels, palette, w, h);
+      return { labels, palette: finalPalette, removedSpeckles, prunedColorsCount };
+    }
+
+    function mergeCloseColors(labels, palette, thresh) {
+      const counts = new Int32Array(palette.length);
+      for (let i = 0; i < labels.length; i++) if (labels[i] >= 0) counts[labels[i]]++;
+      const tSq = thresh * thresh;
+      const alive = palette.map((p, i) => ({ ...p, count: counts[i], alive: counts[i] > 0, excluded: Boolean(p.excluded) }));
+      const remap = new Int32Array(palette.length).map((_, i) => i);
+      let mergedCount = 0;
+
+      while (true) {
+        let bi = -1, bj = -1, bd = tSq;
+        for (let i = 0; i < alive.length; i++) {
+          if (!alive[i].alive || alive[i].excluded) continue;
+          for (let j = i + 1; j < alive.length; j++) {
+            if (!alive[j].alive || alive[j].excluded) continue;
+            const d = labDistSq(alive[i].lab, alive[j].lab);
+            if (d < bd) { bd = d; bi = i; bj = j; }
+          }
+        }
+        if (bi === -1) break;
+        const keep = alive[bi].count >= alive[bj].count ? bi : bj;
+        const drop = keep === bi ? bj : bi;
+        const w1 = alive[keep].count, w2 = alive[drop].count, wt = w1 + w2;
+        alive[keep].r = Math.round((alive[keep].r * w1 + alive[drop].r * w2) / wt);
+        alive[keep].g = Math.round((alive[keep].g * w1 + alive[drop].g * w2) / wt);
+        alive[keep].b = Math.round((alive[keep].b * w1 + alive[drop].b * w2) / wt);
+        alive[keep].lab = rgbToLab(alive[keep].r, alive[keep].g, alive[keep].b);
+        alive[keep].count = wt;
+        alive[drop].alive = false;
+        for (let k = 0; k < remap.length; k++) if (remap[k] === drop) remap[k] = keep;
+        mergedCount++;
+      }
+      return compactPalette(labels, alive, remap, mergedCount);
+    }
+
+    function pruneRareColors(labels, palette, minPct) {
+      const counts = new Int32Array(palette.length);
+      for (let i = 0; i < labels.length; i++) if (labels[i] >= 0) counts[labels[i]]++;
+      const alive = palette.map((p, i) => ({ ...p, count: counts[i], alive: counts[i] > 0, excluded: Boolean(p.excluded) }));
+      let totalVisiblePx = 0;
+      for (let i = 0; i < alive.length; i++) if (alive[i].alive && !alive[i].excluded) totalVisiblePx += alive[i].count;
+      if (totalVisiblePx <= 0) return { palette, prunedCount: 0 };
+
+      const minPx = Math.ceil((minPct / 100) * totalVisiblePx);
+      const remap = new Int32Array(palette.length).map((_, i) => i);
+      let prunedCount = 0;
+
+      while (true) {
+        let visibleCnt = 0, smIdx = -1, smVal = Infinity;
+        for (let i = 0; i < alive.length; i++) {
+          if (!alive[i].alive || alive[i].excluded) continue;
+          visibleCnt++;
+          if (alive[i].count < smVal) { smVal = alive[i].count; smIdx = i; }
+        }
+        if (visibleCnt <= 2 || smIdx === -1 || smVal >= minPx) break;
+        let bestT = -1, bestD = Infinity;
+        for (let i = 0; i < alive.length; i++) {
+          if (!alive[i].alive || alive[i].excluded || i === smIdx) continue;
+          const d = labDistSq(alive[smIdx].lab, alive[i].lab);
+          if (d < bestD) { bestD = d; bestT = i; }
+        }
+        if (bestT === -1) break;
+        alive[bestT].count += alive[smIdx].count;
+        alive[smIdx].alive = false;
+        for (let k = 0; k < remap.length; k++) if (remap[k] === smIdx) remap[k] = bestT;
+        prunedCount++;
+      }
+      const res = compactPalette(labels, alive, remap, prunedCount);
+      return { palette: res.palette, prunedCount: res.mergedCount };
+    }
+
+    function compactPalette(labels, alive, remap, mergedCount) {
+      const newPal = [];
+      const fMap = new Int32Array(alive.length).fill(-1);
+      for (let i = 0; i < alive.length; i++) {
+        if (alive[i].alive) {
+          fMap[i] = newPal.length;
+          newPal.push({ r: alive[i].r, g: alive[i].g, b: alive[i].b, lab: alive[i].lab, excluded: Boolean(alive[i].excluded) });
+        }
+      }
+      for (let i = 0; i < labels.length; i++) {
+        if (labels[i] >= 0) labels[i] = fMap[remap[labels[i]]];
+      }
+      return { palette: newPal, mergedCount };
+    }
+
+    function removeSmallIslands(labels, w, h, minAreaPx) {
+      const total = w * h;
+      let totalOpaque = 0;
+      for (let i = 0; i < total; i++) if (labels[i] >= 0) totalOpaque++;
+      if (totalOpaque === 0) return 0;
+
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let totalRemoved = 0;
+
+      for (let pass = 0; pass < 3; pass++) {
+        visited.fill(0);
+        let passRemoved = 0;
+        for (let i = 0; i < total; i++) {
+          if (visited[i] || labels[i] < 0) continue;
+          const col = labels[i];
+          let head = 0, tail = 0;
+          queue[tail++] = i; visited[i] = 1;
+          const nMap = new Map();
+          while (head < tail) {
+            const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
+            const dirs = [cx > 0 ? curr - 1 : -1, cx < w - 1 ? curr + 1 : -1, cy > 0 ? curr - w : -1, cy < h - 1 ? curr + w : -1];
+            for (let d = 0; d < 4; d++) {
+              const ni = dirs[d];
+              if (ni === -1) continue;
+              const nc = labels[ni];
+              if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } }
+              else nMap.set(nc, (nMap.get(nc) || 0) + 1);
+            }
+          }
+          if (tail < minAreaPx && tail < totalOpaque && nMap.size > 0) {
+            let bestN = null, bestB = -1;
+            for (const [nc, cnt] of nMap.entries()) if (cnt > bestB) { bestB = cnt; bestN = nc; }
+            if (bestN !== null) {
+              for (let k = 0; k < tail; k++) labels[queue[k]] = bestN;
+              if (bestN < 0) totalOpaque -= tail;
+              passRemoved++;
+            }
+          }
+        }
+        totalRemoved += passRemoved;
+        if (passRemoved === 0) break;
+      }
+      return totalRemoved;
+    }
+
+    function computePaletteStats(labels, palette, w, h) {
+      const total = w * h;
+      let totalOpaque = 0;
+      const counts = new Int32Array(palette.length);
+      const regions = new Int32Array(palette.length);
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      for (let i = 0; i < total; i++) {
+        const col = labels[i];
+        if (col < 0) continue;
+        totalOpaque++;
+        counts[col]++;
+        if (visited[i]) continue;
+        regions[col]++;
+        let head = 0, tail = 0;
+        queue[tail++] = i; visited[i] = 1;
+        while (head < tail) {
+          const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
+          if (cx > 0 && !visited[curr - 1] && labels[curr - 1] === col) { visited[curr - 1] = 1; queue[tail++] = curr - 1; }
+          if (cx < w - 1 && !visited[curr + 1] && labels[curr + 1] === col) { visited[curr + 1] = 1; queue[tail++] = curr + 1; }
+          if (cy > 0 && !visited[curr - w] && labels[curr - w] === col) { visited[curr - w] = 1; queue[tail++] = curr - w; }
+          if (cy < h - 1 && !visited[curr + w] && labels[curr + w] === col) { visited[curr + w] = 1; queue[tail++] = curr + w; }
+        }
+      }
+      const denom = totalOpaque > 0 ? totalOpaque : 1;
+      return palette.map((p, idx) => ({
+        r: p.r, g: p.g, b: p.b, lab: p.lab || rgbToLab(p.r, p.g, p.b),
+        hex: rgbToHex(p.r, p.g, p.b),
+        count: counts[idx], percent: (counts[idx] / denom) * 100,
+        regions: regions[idx], excluded: Boolean(p.excluded)
+      }));
+    }
+
+    // ==================== 阶段三：零缝隙共享弧段拓扑矢量化（原图 1:1 尺寸） ====================
+    function runStage3(labels, palette, w, h) {
+      const tol = parseFloat($('simplify').value);
+      const cornerDeg = parseFloat($('cornerAngle').value);
+      const groupByColor = $('groupByColor').checked;
+      const outW = state.origW || w;
+      const outH = state.origH || h;
+      const sx = outW / w, sy = outH / h;
+
+      const W1 = w + 1;
+      const vKey = (x, y) => y * W1 + x;
+      const vCoords = k => [k % W1, Math.floor(k / W1)];
+      const edges = new Map();
+      const adj = new Map();
+
+      function addEdge(u, v, leftCol, rightCol, isVert) {
+        const minV = u < v ? u : v, maxV = u < v ? v : u;
+        const ek = minV * 2 + isVert;
+        if (!edges.has(ek)) {
+          edges.set(ek, {
+            u: minV, v: maxV,
+            left: u < v ? leftCol : rightCol,
+            right: u < v ? rightCol : leftCol,
+            visited: false
+          });
+          if (!adj.has(minV)) adj.set(minV, []);
+          if (!adj.has(maxV)) adj.set(maxV, []);
+          adj.get(minV).push(ek);
+          adj.get(maxV).push(ek);
+        }
+      }
+
+      for (let y = 0; y <= h; y++) {
+        for (let x = 0; x < w; x++) {
+          const top = y > 0 ? labels[(y - 1) * w + x] : -1;
+          const bot = y < h ? labels[y * w + x] : -1;
+          if (top !== bot) addEdge(vKey(x, y), vKey(x + 1, y), top, bot, 0);
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x <= w; x++) {
+          const left = x > 0 ? labels[y * w + (x - 1)] : -1;
+          const right = x < w ? labels[y * w + x] : -1;
+          if (left !== right) addEdge(vKey(x, y + 1), vKey(x, y), left, right, 1);
+        }
+      }
+
+      const isJunction = v => (adj.get(v)?.length || 0) !== 2;
+      const arcs = [];
+
+      function traceArc(startV, startEk) {
+        const e = edges.get(startEk);
+        e.visited = true;
+        const pts = [vCoords(startV)];
+        let currV = e.u === startV ? e.v : e.u;
+        const leftCol = e.u === startV ? e.left : e.right;
+        const rightCol = e.u === startV ? e.right : e.left;
+        pts.push(vCoords(currV));
+
+        while (!isJunction(currV) && currV !== startV) {
+          let nextEk = -1;
+          for (const ek of adj.get(currV)) if (!edges.get(ek).visited) { nextEk = ek; break; }
+          if (nextEk === -1) break;
+          const ne = edges.get(nextEk);
+          ne.visited = true;
+          currV = ne.u === currV ? ne.v : ne.u;
+          pts.push(vCoords(currV));
+        }
+        arcs.push({ pts, leftCol, rightCol, closed: currV === startV, startV, endV: currV });
+      }
+
+      for (const [v, list] of adj.entries()) {
+        if (list.length !== 2) for (const ek of list) if (!edges.get(ek).visited) traceArc(v, ek);
+      }
+      for (const [ek, e] of edges.entries()) {
+        if (!e.visited) traceArc(e.u, ek);
+      }
+
+      const cornerCos = Math.cos((cornerDeg * Math.PI) / 180);
+      for (const arc of arcs) {
+        const simp = simplifyPolyline(arc.pts, tol, arc.closed);
+        const scaled = (sx === 1 && sy === 1) ? simp : simp.map(pt => [pt[0] * sx, pt[1] * sy]);
+        arc.fwd = buildBezier(scaled, arc.closed, cornerCos);
+        arc.rev = buildBezier([...scaled].reverse(), arc.closed, cornerCos);
+      }
+
+      const colorPaths = Array.from({ length: palette.length }, () => []);
+      const colorGraphs = Array.from({ length: palette.length }, () => new Map());
+
+      function addDir(col, sv, ev, arc, dir) {
+        if (col < 0) return;
+        const g = colorGraphs[col];
+        if (!g.has(sv)) g.set(sv, []);
+        g.get(sv).push({ arc, dir, endV: ev, used: false });
+      }
+
+      for (const arc of arcs) {
+        if (arc.closed) {
+          if (arc.leftCol >= 0 && arc.fwd.fullClosed) colorPaths[arc.leftCol].push(arc.fwd.fullClosed);
+          if (arc.rightCol >= 0 && arc.rev.fullClosed) colorPaths[arc.rightCol].push(arc.rev.fullClosed);
+        } else {
+          addDir(arc.leftCol, arc.startV, arc.endV, arc, 1);
+          addDir(arc.rightCol, arc.endV, arc.startV, arc, -1);
+        }
+      }
+
+      const maxGuard = Math.max(200000, arcs.length * 2);
+      for (let col = 0; col < palette.length; col++) {
+        const g = colorGraphs[col];
+        for (const [sv, list] of g.entries()) {
+          for (const item of list) {
+            if (item.used) continue;
+            let d = '', curr = item, first = true, guard = 0;
+            while (curr && !curr.used && guard++ < maxGuard) {
+              curr.used = true;
+              const cmd = curr.dir === 1 ? curr.arc.fwd : curr.arc.rev;
+              if (first) { d += `M${cmd.start[0]} ${cmd.start[1]}${cmd.body}`; first = false; }
+              else d += cmd.body;
+              if (curr.endV === sv) break;
+              const nl = g.get(curr.endV);
+              curr = nl ? nl.find(n => !n.used) : null;
+            }
+            if (d) colorPaths[col].push(d + 'Z');
+          }
+        }
+      }
+
+      let pathCount = 0;
+      const parts = [];
+      const sorted = palette.map((_, i) => i).sort((a, b) => palette[b].count - palette[a].count);
+      let gId = 1;
+
+      for (const idx of sorted) {
+        const p = palette[idx];
+        if (p.excluded || p.count === 0) continue;
+        const paths = colorPaths[idx];
+        if (!paths || paths.length === 0) continue;
+        pathCount += paths.length;
+        const dAll = paths.join(' ');
+        if (groupByColor) {
+          parts.push(`  <g id="color-${gId++}" data-color="${p.hex}" data-idx="${idx}" fill="${p.hex}">\n    <path fill-rule="evenodd" d="${dAll}"/>\n  </g>`);
+        } else {
+          parts.push(`  <path data-idx="${idx}" fill="${p.hex}" fill-rule="evenodd" d="${dAll}"/>`);
+        }
+      }
+
+      const svgStr = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${outW} ${outH}">\n${parts.join('\n')}\n</svg>`;
+      return { svgStr, pathCount, outW, outH };
+    }
+
+    function simplifyPolyline(pts, tol, closed) {
+      if (pts.length <= 2) return pts;
+      const sqTol = tol * tol;
+      function dp(arr, a, b, out) {
+        let maxSq = sqTol, idx = -1;
+        const [x1, y1] = arr[a], [x2, y2] = arr[b];
+        const dx = x2 - x1, dy = y2 - y1, lenSq = dx * dx + dy * dy;
+        for (let i = a + 1; i < b; i++) {
+          const [px, py] = arr[i];
+          let sq;
+          if (lenSq === 0) sq = (px - x1) ** 2 + (py - y1) ** 2;
+          else {
+            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+            sq = (px - (x1 + t * dx)) ** 2 + (py - (y1 + t * dy)) ** 2;
+          }
+          if (sq > maxSq) { maxSq = sq; idx = i; }
+        }
+        if (idx !== -1) { dp(arr, a, idx, out); out.push(arr[idx]); dp(arr, idx, b, out); }
+      }
+      if (closed && pts.length > 4) {
+        const mid = Math.floor(pts.length / 2);
+        const out = [pts[0]]; dp(pts, 0, mid, out); out.push(pts[mid]); dp(pts, mid, pts.length - 1, out); out.push(pts[pts.length - 1]);
+        return out.length < 4 ? pts : out;
+      }
+      const out = [pts[0]]; dp(pts, 0, pts.length - 1, out); out.push(pts[pts.length - 1]);
+      return (closed && out.length < 4) ? pts : out;
+    }
+
+    function buildBezier(pts, closed, cornerCos) {
+      const f = n => Math.round(n * 10) / 10;
+      if (pts.length <= 2) {
+        const s = [f(pts[0][0]), f(pts[0][1])], e = [f(pts[pts.length - 1][0]), f(pts[pts.length - 1][1])];
+        return { start: s, body: `L${e[0]} ${e[1]}`, fullClosed: `M${s[0]} ${s[1]}L${e[0]} ${e[1]}Z` };
+      }
+      const sharp = (p, c, n) => {
+        const v1x = p[0] - c[0], v1y = p[1] - c[1], v2x = n[0] - c[0], v2y = n[1] - c[1];
+        const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+        if (l1 < 0.001 || l2 < 0.001) return true;
+        return ((v1x * v2x + v1y * v2y) / (l1 * l2)) > cornerCos;
+      };
+      if (closed) {
+        const n = pts.length - 1;
+        if (n < 3) return { start: [f(pts[0][0]), f(pts[0][1])], body: '', fullClosed: '' };
+        const m0x = f((pts[n - 1][0] + pts[0][0]) / 2), m0y = f((pts[n - 1][1] + pts[0][1]) / 2);
+        let d = `M${m0x} ${m0y}`;
+        for (let i = 0; i < n; i++) {
+          const p = pts[(i - 1 + n) % n], c = pts[i], nx = pts[(i + 1) % n];
+          const mx = f((c[0] + nx[0]) / 2), my = f((c[1] + nx[1]) / 2);
+          d += sharp(p, c, nx) ? `L${f(c[0])} ${f(c[1])}L${mx} ${my}` : `Q${f(c[0])} ${f(c[1])} ${mx} ${my}`;
+        }
+        return { start: [m0x, m0y], body: '', fullClosed: d + 'Z' };
+      }
+      const s = [f(pts[0][0]), f(pts[0][1])];
+      let body = '';
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i - 1], c = pts[i], nx = pts[i + 1];
+        const mx = f((c[0] + nx[0]) / 2), my = f((c[1] + nx[1]) / 2);
+        if (sharp(p, c, nx)) body += `L${f(c[0])} ${f(c[1])}`;
+        else {
+          if (i === 1) body += `L${f((p[0] + c[0]) / 2)} ${f((p[1] + c[1]) / 2)}`;
+          body += `Q${f(c[0])} ${f(c[1])} ${mx} ${my}`;
+        }
+      }
+      const last = pts[pts.length - 1];
+      body += `L${f(last[0])} ${f(last[1])}`;
+      return { start: s, body, fullClosed: `M${s[0]} ${s[1]}${body}Z` };
+    }
+
+    // ==================== 撤销/重做历史栈 ====================
+    function pushHistorySnapshot() {
+      const snap = {
+        labels: new Int32Array(state.labels),
+        palette: JSON.parse(JSON.stringify(state.palette))
+      };
+      state.history = state.history.slice(0, state.historyIdx + 1);
+      state.history.push(snap);
+      if (state.history.length > 25) state.history.shift();
+      state.historyIdx = state.history.length - 1;
+      updateHistoryButtons();
+    }
+
+    function updateHistoryButtons() {
+      $('btnUndo').disabled = state.historyIdx <= 0;
+      $('btnRedo').disabled = state.historyIdx < 0 || state.historyIdx >= state.history.length - 1;
+    }
+
+    function applyHistoryAt(idx) {
+      const snap = state.history[idx];
+      if (!snap) return;
+      state.historyIdx = idx;
+      state.labels = new Int32Array(snap.labels);
+      state.palette = JSON.parse(JSON.stringify(snap.palette));
+      state.selectedIndices.clear();
+      updateHistoryButtons();
+      runPipeline(3);
+    }
+
+    // ==================== 流水线总控 ====================
+    async function runPipeline(fromStage = 1) {
+      if (!state.sourceImg) return;
+      const myRun = ++state.runId;
+      const colorCap = parseInt($('maxColors').value, 10);
+
+      try {
+        if (fromStage <= 1) {
+          setProgress(true, '① 保边去噪与清晰锐化...', 22);
+          await nextFrame();
+          if (myRun !== state.runId) return;
+
+          const parsedMaxRes = parseInt($('maxRes').value, 10);
+          const maxRes = Number.isFinite(parsedMaxRes) ? parsedMaxRes : 1200;
+          let w = state.origW, h = state.origH;
+          if (maxRes > 0 && Math.max(w, h) > maxRes) {
+            const sc = maxRes / Math.max(w, h);
+            w = Math.round(w * sc); h = Math.round(h * sc);
+          }
+          state.workW = w; state.workH = h;
+          [$('canvasOriginal'), $('canvasCleaned'), $('canvasCompareLeft')].forEach(c => { c.width = w; c.height = h; });
+          $('viewportTransform').style.width = w + 'px';
+          $('viewportTransform').style.height = h + 'px';
+
+          const ctxO = $('canvasOriginal').getContext('2d', { willReadFrequently: true });
+          ctxO.clearRect(0, 0, w, h);
+          ctxO.drawImage(state.sourceImg, 0, 0, w, h);
+          state.originalImageData = ctxO.getImageData(0, 0, w, h);
+          $('canvasCompareLeft').getContext('2d').putImageData(state.originalImageData, 0, 0);
+          state.preprocessedData = runStage1(state.originalImageData, w, h);
+        }
+
+        if (fromStage <= 2) {
+          setProgress(true, '② CIELAB 色彩聚类与去杂色...', 58);
+          await nextFrame();
+          if (myRun !== state.runId) return;
+
+          const r2 = runStage2(state.preprocessedData, state.workW, state.workH);
+          state.labels = r2.labels;
+          state.palette = r2.palette;
+          state.removedSpeckles = r2.removedSpeckles;
+          state.prunedColorsCount = r2.prunedColorsCount;
+          state.baseLabels = new Int32Array(r2.labels);
+          state.basePalette = JSON.parse(JSON.stringify(r2.palette));
+          state.selectedIndices.clear();
+          state.history = [];
+          state.historyIdx = -1;
+          pushHistorySnapshot();
+        }
+
+        renderCleanedCanvas();
+
+        setProgress(true, '③ 零缝隙拓扑矢量构建...', 88);
+        await nextFrame();
+        if (myRun !== state.runId) return;
+
+        const r3 = runStage3(state.labels, state.palette, state.workW, state.workH);
+        state.svgString = r3.svgStr;
+        state.svgPathCount = r3.pathCount;
+        $('svgContainer').innerHTML = state.svgString;
+
+        renderPalette();
+        updateViewMode();
+
+        const activeCols = state.palette.filter(p => !p.excluded && p.count > 0).length;
+        const kb = (new Blob([state.svgString]).size / 1024).toFixed(1);
+
+        $('exportSvgLabel').textContent = `导出干净 SVG (${kb} KB)`;
+        $('dockMetrics').innerHTML = `
+          <span><strong>${activeCols}</strong>/${colorCap} 色</span>
+          <span>·</span>
+          <span>已忽略 <strong>${state.prunedColorsCount}</strong> 杂色</span>
+          <span>·</span>
+          <span>已清 <strong>${state.removedSpeckles}</strong> 杂点</span>
+          <span>·</span>
+          <span><strong>${state.svgPathCount}</strong> 路径</span>
+          <span>·</span>
+          <span>原图 <strong>${r3.outW}×${r3.outH} px</strong></span>
+        `;
+
+        [$('btnExportSvg'), $('btnExportPng'), $('btnResetPalette'), $('btnPruneRare'), $('btnSelectAll')].forEach(b => b.disabled = false);
+      } catch (err) {
+        console.error(err);
+        showToast('处理出错：' + err.message);
+      } finally {
+        if (myRun === state.runId) setProgress(false, '', 100);
+      }
+    }
+
+    function schedulePipeline(stage) {
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = setTimeout(() => runPipeline(stage), 160);
+    }
+
+    function renderCleanedCanvas() {
+      const ctx = $('canvasCleaned').getContext('2d');
+      const img = ctx.createImageData(state.workW, state.workH);
+      const d = img.data, labels = state.labels, pal = state.palette;
+      for (let i = 0; i < labels.length; i++) {
+        const lbl = labels[i], idx = i * 4;
+        if (lbl < 0 || !pal[lbl] || pal[lbl].excluded) {
+          d[idx] = 255; d[idx + 1] = 255; d[idx + 2] = 255; d[idx + 3] = 0;
+        } else {
+          const p = pal[lbl];
+          d[idx] = p.r; d[idx + 1] = p.g; d[idx + 2] = p.b; d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    // ==================== 右侧智能色板渲染 ====================
+    function renderPalette() {
+      const list = $('paletteList');
+      list.innerHTML = '';
+      const activeCnt = state.palette.filter(p => !p.excluded && p.count > 0).length;
+      $('paletteBadge').textContent = `${activeCnt} 色`;
+
+      const sorted = state.palette.map((p, idx) => ({ p, idx })).filter(x => x.p.count > 0).sort((a, b) => b.p.count - a.p.count);
+      if (sorted.length === 0) {
+        list.innerHTML = '<div class="palette-empty">暂无颜色数据</div>';
+        return;
+      }
+
+      const maxPct = Math.max(1, sorted[0].p.percent);
+
+      sorted.forEach(({ p, idx }) => {
+        const card = document.createElement('div');
+        card.className = 'color-card' + (state.selectedIndices.has(idx) ? ' selected' : '') + (p.excluded ? ' excluded' : '');
+        card.dataset.idx = idx;
+        const barW = Math.max(4, Math.min(100, (p.percent / maxPct) * 100));
+
+        card.innerHTML = `
+          <div class="color-bar-bg" style="width:${barW}%; background:${p.hex};"></div>
+          <input type="checkbox" class="color-check" ${state.selectedIndices.has(idx) ? 'checked' : ''} />
+          <div class="swatch-box" style="background:${p.hex};" title="点击直接改色">
+            <input type="color" class="swatch-input" value="${p.hex}" />
+          </div>
+          <div class="color-info">
+            <span class="color-hex">${p.hex}</span>
+            <span class="color-meta tabular">${p.percent.toFixed(2)}% · ${p.regions} 区块</span>
+          </div>
+          <button class="color-hide-btn ${p.excluded ? 'active' : ''}" title="${p.excluded ? '恢复此颜色' : '隐藏/剔除（常用于去白底）'}">✕</button>
+        `;
+
+        card.addEventListener('mouseenter', () => {
+          const el = $('svgContainer').querySelector(`svg > [data-idx="${idx}"]`);
+          if (el) { $('svgContainer').classList.add('hover-dim'); el.classList.add('hover-focus'); }
+        });
+        card.addEventListener('mouseleave', () => {
+          $('svgContainer').classList.remove('hover-dim');
+          $('svgContainer').querySelectorAll('.hover-focus').forEach(el => el.classList.remove('hover-focus'));
+        });
+
+        card.querySelector('.color-check').addEventListener('change', e => {
+          if (e.target.checked) state.selectedIndices.add(idx);
+          else state.selectedIndices.delete(idx);
+          card.classList.toggle('selected', e.target.checked);
+          updateMergeBar();
+        });
+
+        card.querySelector('.swatch-input').addEventListener('change', e => {
+          const rgb = hexToRgb(e.target.value);
+          state.palette[idx].r = rgb.r; state.palette[idx].g = rgb.g; state.palette[idx].b = rgb.b;
+          state.palette[idx].lab = rgbToLab(rgb.r, rgb.g, rgb.b);
+          state.palette[idx].hex = e.target.value.toUpperCase();
+          pushHistorySnapshot();
+          runPipeline(3);
+        });
+
+        card.querySelector('.color-hide-btn').addEventListener('click', () => {
+          state.palette[idx].excluded = !state.palette[idx].excluded;
+          pushHistorySnapshot();
+          runPipeline(3);
+        });
+
+        list.appendChild(card);
+      });
+
+      updateMergeBar();
+    }
+
+    function updateMergeBar() {
+      const cnt = state.selectedIndices.size;
+      $('mergeBar').classList.toggle('visible', cnt >= 2);
+      $('mergeBarText').textContent = `合并选中的 ${cnt} 种颜色`;
+    }
+
+    // ==================== 画布交互：视图、缩放、对比滑块、吸管定位 ====================
+    function updateViewMode() {
+      const m = state.viewMode;
+      $('canvasOriginal').style.display = m === 'original' ? 'block' : 'none';
+      $('canvasCleaned').style.display = m === 'cleaned' ? 'block' : 'none';
+      $('svgContainer').style.display = (m === 'svg' || m === 'compare' || m === 'wireframe') ? 'block' : 'none';
+      $('svgContainer').classList.toggle('wireframe', m === 'wireframe');
+
+      const isCmp = m === 'compare';
+      $('compareClip').style.display = isCmp ? 'block' : 'none';
+      $('compareDivider').style.display = isCmp ? 'block' : 'none';
+      $('tagLeft').style.display = isCmp ? 'block' : 'none';
+      $('tagRight').style.display = isCmp ? 'block' : 'none';
+
+      if (isCmp) {
+        const pct = (state.compareRatio * 100).toFixed(2) + '%';
+        $('compareClip').style.width = pct;
+        $('compareDivider').style.left = pct;
+        $('tagLeft').style.opacity = state.compareRatio < 0.14 ? '0' : '1';
+        $('tagRight').style.opacity = state.compareRatio > 0.86 ? '0' : '1';
+      }
+    }
+
+    function applyTransform() {
+      $('viewportTransform').style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+      $('zoomText').textContent = Math.round(state.zoom * 100) + '%';
+    }
+
+    function fitToViewport() {
+      if (!state.workW || !state.workH) return;
+      const rect = $('viewport').getBoundingClientRect();
+      const sc = Math.min((rect.width - 72) / state.workW, (rect.height - 130) / state.workH, 1.4);
+      state.zoom = Math.max(0.1, sc);
+      state.panX = (rect.width - state.workW * state.zoom) / 2;
+      state.panY = (rect.height - state.workH * state.zoom) / 2;
+      applyTransform();
+    }
+
+    // ==================== 事件绑定 ====================
+    // 顶部模式切换
+    $('modeSegmented').addEventListener('click', e => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.uiMode = btn.dataset.mode;
+      $('modeSegmented').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      $('wizardView').style.display = state.uiMode === 'wizard' ? 'flex' : 'none';
+      $('advancedView').style.display = state.uiMode === 'advanced' ? 'flex' : 'none';
+      updateSliderIndicator($('modeSegmented'), $('modeIndicator'));
+      hideTooltip();
+    });
+
+    // 视图切换
+    $('viewSegmented').addEventListener('click', e => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.viewMode = btn.dataset.view;
+      $('viewSegmented').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      updateSliderIndicator($('viewSegmented'), $('viewIndicator'));
+      updateViewMode();
+    });
+
+    // 预设分类筛选
+    $('catPills').addEventListener('click', e => {
+      const btn = e.target.closest('.cat-pill');
+      if (!btn) return;
+      state.activeCategory = btn.dataset.cat;
+      $('catPills').querySelectorAll('.cat-pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderPresets();
+    });
+
+    // AI 提示词折叠与复制
+    $('aiPromptHead').addEventListener('click', () => $('aiPromptCard').classList.toggle('collapsed'));
+    $('promptLangSwitch').addEventListener('click', e => {
+      const btn = e.target.closest('.lang-btn');
+      if (!btn) return;
+      state.promptLang = btn.dataset.lang;
+      updatePromptBox();
+    });
+    $('btnCopyPromptMain').addEventListener('click', e => copyPresetPrompt(state.activePresetId, state.promptLang, e.currentTarget));
+    $('btnAdvCopyZh').addEventListener('click', e => copyPresetPrompt(state.activePresetId, 'zh', e.currentTarget));
+    $('btnAdvCopyEn').addEventListener('click', e => copyPresetPrompt(state.activePresetId, 'en', e.currentTarget));
+    $('advPresetSelect').addEventListener('change', e => applyPreset(e.target.value));
+
+    // 小白模式微调
+    $('wizColorPills').addEventListener('click', e => {
+      const btn = e.target.closest('.pill-opt');
+      if (!btn) return;
+      $('maxColors').value = btn.dataset.val;
+      syncControlsUI();
+      schedulePipeline(2);
+    });
+
+    $('wizCleanSeg').addEventListener('click', e => {
+      const btn = e.target.closest('.clean-seg-btn');
+      if (!btn) return;
+      $('wizCleanSeg').querySelectorAll('.clean-seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      const lv = btn.dataset.clean;
+      if (lv === 'light') {
+        $('denoise').value = 1; $('fringeIter').value = 1; $('minColorPct').value = 0.1; $('speckleScale').value = 0.5; $('deltaE').value = 4;
+      } else if (lv === 'standard') {
+        $('denoise').value = 2; $('fringeIter').value = 2; $('minColorPct').value = 0.25; $('speckleScale').value = 1.0; $('deltaE').value = 8;
+      } else {
+        $('denoise').value = 4; $('fringeIter').value = 3; $('minColorPct').value = 0.45; $('speckleScale').value = 1.6; $('deltaE').value = 13;
+      }
+      syncControlsUI();
+      schedulePipeline(1);
+    });
+
+    // 高级模式监听
+    ['maxRes', 'denoise', 'sharpen', 'contrast', 'saturation'].forEach(id => {
+      $(id).addEventListener('input', () => { syncControlsUI(); schedulePipeline(1); });
+    });
+    ['maxColors', 'fringe', 'fringeIter', 'protectLines', 'minColorPct', 'speckleScale', 'deltaE'].forEach(id => {
+      $(id).addEventListener('input', () => { syncControlsUI(); schedulePipeline(2); });
+    });
+    ['simplify', 'cornerAngle', 'groupByColor'].forEach(id => {
+      $(id).addEventListener('input', () => { syncControlsUI(); schedulePipeline(3); });
+    });
+
+    // 快捷键弹窗 & 右侧栏收起
+    $('btnShortcuts').addEventListener('click', e => {
+      e.stopPropagation();
+      $('shortcutsPopover').classList.toggle('open');
+    });
+    $('shortcutsPopover').addEventListener('click', e => e.stopPropagation());
+    window.addEventListener('click', () => $('shortcutsPopover').classList.remove('open'));
+    $('btnToggleRight').addEventListener('click', () => {
+      $('panelRight').classList.toggle('collapsed');
+      setTimeout(fitToViewport, 300);
+    });
+
+    // 画布缩放与背景切换
+    $('btnZoomIn').addEventListener('click', () => { state.zoom = Math.min(10, state.zoom * 1.25); applyTransform(); });
+    $('btnZoomOut').addEventListener('click', () => { state.zoom = Math.max(0.1, state.zoom / 1.25); applyTransform(); });
+    $('btnZoomFit').addEventListener('click', fitToViewport);
+
+    $('backdropSwitcher').addEventListener('click', e => {
+      const btn = e.target.closest('.dock-btn');
+      if (!btn) return;
+      state.backdrop = btn.dataset.bg;
+      $('backdropSwitcher').querySelectorAll('.dock-btn').forEach(b => b.classList.toggle('active', b === btn));
+      $('viewportTransform').className = `viewport-transform bg-${state.backdrop}`;
+    });
+
+    $('viewport').addEventListener('wheel', e => {
+      if (!state.sourceImg) return;
+      e.preventDefault();
+      const rect = $('viewport').getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      const nz = Math.max(0.1, Math.min(12, state.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+      state.panX = mx - (mx - state.panX) * (nz / state.zoom);
+      state.panY = my - (my - state.panY) * (nz / state.zoom);
+      state.zoom = nz;
+      applyTransform();
+    }, { passive: false });
+
+    // 平移、对比滑块拖拽 & 单击取色定位
+    let isPanning = false, isDraggingCmp = false, sx0 = 0, sy0 = 0, moved = 0;
+    $('compareDivider').addEventListener('mousedown', e => {
+      e.stopPropagation();
+      isDraggingCmp = true;
+      $('compareDivider').classList.add('dragging');
+    });
+    $('viewport').addEventListener('mousedown', e => {
+      if (!state.sourceImg || e.button !== 0) return;
+      isPanning = true; sx0 = e.clientX; sy0 = e.clientY; moved = 0;
+      $('viewport').classList.add('grabbing');
+    });
+    window.addEventListener('mousemove', e => {
+      if (isDraggingCmp) {
+        const rect = $('viewportTransform').getBoundingClientRect();
+        state.compareRatio = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+        updateViewMode();
+        return;
+      }
+      if (isPanning) {
+        const dx = e.clientX - sx0, dy = e.clientY - sy0;
+        moved += Math.hypot(dx, dy);
+        state.panX += dx; state.panY += dy;
+        sx0 = e.clientX; sy0 = e.clientY;
+        applyTransform();
+      }
+    });
+    window.addEventListener('mouseup', e => {
+      if (isDraggingCmp) {
+        isDraggingCmp = false;
+        $('compareDivider').classList.remove('dragging');
+        return;
+      }
+      if (isPanning) {
+        isPanning = false;
+        $('viewport').classList.remove('grabbing');
+        if (moved < 5 && state.labels) {
+          const rect = $('viewportTransform').getBoundingClientRect();
+          const ix = Math.floor((e.clientX - rect.left) / state.zoom);
+          const iy = Math.floor((e.clientY - rect.top) / state.zoom);
+          if (ix >= 0 && ix < state.workW && iy >= 0 && iy < state.workH) {
+            const colIdx = state.labels[iy * state.workW + ix];
+            const p = colIdx >= 0 ? state.palette[colIdx] : null;
+            if (p) {
+              const card = $('paletteList').querySelector(`[data-idx="${colIdx}"]`);
+              if (card) {
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                card.classList.remove('flash-locate');
+                void card.offsetWidth;
+                card.classList.add('flash-locate');
+              }
+              showToast(`已定位颜色 ${p.hex}（占比 ${p.percent.toFixed(2)}%）`);
+            }
+          }
+        }
+      }
+    });
+
+    // 色板操作：撤销、重做、重置、合并、清理极少色、全选
+    $('btnUndo').addEventListener('click', () => { if (state.historyIdx > 0) applyHistoryAt(state.historyIdx - 1); });
+    $('btnRedo').addEventListener('click', () => { if (state.historyIdx < state.history.length - 1) applyHistoryAt(state.historyIdx + 1); });
+    $('btnResetPalette').addEventListener('click', () => {
+      if (!state.baseLabels) return;
+      state.labels = new Int32Array(state.baseLabels);
+      state.palette = JSON.parse(JSON.stringify(state.basePalette));
+      state.selectedIndices.clear();
+      pushHistorySnapshot();
+      showToast('已重置为初始提取色板');
+      runPipeline(3);
+    });
+
+    $('btnConfirmMerge').addEventListener('click', () => {
+      if (state.selectedIndices.size < 2) return;
+      const arr = Array.from(state.selectedIndices).sort((a, b) => state.palette[b].count - state.palette[a].count);
+      const target = arr[0], dropSet = new Set(arr.slice(1));
+      for (let i = 0; i < state.labels.length; i++) if (state.labels[i] >= 0 && dropSet.has(state.labels[i])) state.labels[i] = target;
+      state.palette = computePaletteStats(state.labels, state.palette, state.workW, state.workH);
+      state.selectedIndices.clear();
+      pushHistorySnapshot();
+      showToast(`已将 ${arr.length} 种颜色合并至 ${state.palette[target].hex}`, 'success');
+      runPipeline(3);
+    });
+    $('btnCancelMerge').addEventListener('click', () => { state.selectedIndices.clear(); renderPalette(); });
+
+    $('btnPruneRare').addEventListener('click', () => {
+      if (!state.labels || state.palette.length <= 2) return;
+      const res = pruneRareColors(state.labels, state.palette, 0.2);
+      if (res.prunedCount === 0) { showToast('色板已很干净，没有占比低于 0.2% 的颜色'); return; }
+      state.palette = computePaletteStats(state.labels, res.palette, state.workW, state.workH);
+      state.prunedColorsCount += res.prunedCount;
+      state.selectedIndices.clear();
+      pushHistorySnapshot();
+      showToast(`已一键清理 ${res.prunedCount} 个极少杂色`, 'success');
+      runPipeline(3);
+    });
+
+    $('btnSelectAll').addEventListener('click', () => {
+      const actives = state.palette.map((p, i) => p.count > 0 ? i : -1).filter(i => i !== -1);
+      if (state.selectedIndices.size === actives.length) state.selectedIndices.clear();
+      else actives.forEach(i => state.selectedIndices.add(i));
+      renderPalette();
+    });
+
+    // 全局悬浮参数说明书
+    function showTooltip(row) {
+      const info = TOOLTIPS[row.dataset.tip];
+      if (!info) return;
+      const tt = $('globalTooltip');
+      tt.innerHTML = `
+        <div class="tt-title">${info.title}</div>
+        <div class="tt-row"><strong>作用：</strong>${info.what}</div>
+        <div class="tt-row"><strong>调节：</strong>${info.effect}</div>
+        <div class="tt-tip">🎯 ${info.tip}</div>
+      `;
+      tt.classList.add('visible');
+      const r = row.getBoundingClientRect(), tr = tt.getBoundingClientRect();
+      let left = r.right + 14;
+      let top = r.top + (r.height - tr.height) / 2;
+      if (left + tr.width > window.innerWidth - 12) { left = Math.max(12, r.left); top = r.top - tr.height - 10; }
+      top = Math.max(12, Math.min(window.innerHeight - tr.height - 12, top));
+      tt.style.left = left + 'px';
+      tt.style.top = top + 'px';
+    }
+    function hideTooltip() { $('globalTooltip').classList.remove('visible'); }
+
+    document.querySelectorAll('.ctrl-row[data-tip]').forEach(row => {
+      row.addEventListener('mouseenter', () => showTooltip(row));
+      row.addEventListener('mouseleave', hideTooltip);
+    });
+
+    // ==================== 图片导入（点击、全窗口拖拽、粘贴）与导出 ====================
+    function loadImage(img, name, dataUrl) {
+      state.sourceImg = img;
+      state.fileName = name;
+      state.origW = img.width;
+      state.origH = img.height;
+
+      $('emptyGallery').style.display = 'none';
+      $('viewportTransform').style.display = 'block';
+      $('miniDropBox').style.display = 'none';
+      $('fileCard').style.display = 'flex';
+      $('fileThumb').src = dataUrl;
+      $('fileName').textContent = name;
+      $('fileDim').textContent = `${img.width} × ${img.height} px`;
+
+      runPipeline(1).then(() => {
+        fitToViewport();
+        showToast(`已导入 ${name}（${img.width}×${img.height}）`, 'success');
+      });
+    }
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith('image/')) { showToast('请选择有效的图片文件 (PNG / JPG / WEBP)'); return; }
+      const reader = new FileReader();
+      reader.onerror = () => showToast('文件读取失败，请检查文件权限或重试');
+      reader.onload = ev => {
+        const img = new Image();
+        img.onerror = () => showToast('图片解码失败，文件可能已损坏或浏览器不支持该格式');
+        img.onload = () => loadImage(img, file.name || 'pasted-image.png', ev.target.result);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    [$('btnUploadTop'), $('miniDropBox'), $('btnChangeImg'), $('emptyCard')].forEach(el => {
+      el.addEventListener('click', () => $('fileInput').click());
+    });
+    $('fileInput').addEventListener('change', e => {
+      if (e.target.files[0]) handleFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    // 全窗口拖拽蒙层
+    let dragCounter = 0;
+    window.addEventListener('dragenter', e => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        dragCounter++;
+        $('dragOverlay').classList.add('active');
+      }
+    });
+    window.addEventListener('dragover', e => e.preventDefault());
+    window.addEventListener('dragleave', () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) $('dragOverlay').classList.remove('active');
+    });
+    window.addEventListener('drop', e => {
+      e.preventDefault();
+      dragCounter = 0;
+      $('dragOverlay').classList.remove('active');
+      if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
+    });
+
+    // 剪贴板粘贴与全局快捷键
+    window.addEventListener('paste', e => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) { handleFile(item.getAsFile()); break; }
+      }
+    });
+
+    window.addEventListener('keydown', e => {
+      const ae = document.activeElement;
+      if (ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) { if (state.historyIdx < state.history.length - 1) applyHistoryAt(state.historyIdx + 1); }
+          else { if (state.historyIdx > 0) applyHistoryAt(state.historyIdx - 1); }
+        } else if (k === 'y') {
+          e.preventDefault();
+          if (state.historyIdx < state.history.length - 1) applyHistoryAt(state.historyIdx + 1);
+        }
+      }
+    });
+
+    // 导出 SVG & PNG
+    $('btnExportSvg').addEventListener('click', () => {
+      if (!state.svgString) return;
+      const baseName = (state.fileName || 'lumina').replace(/\.[^/.]+$/, '');
+      const blob = new Blob([state.svgString], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}-lumina.svg`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('已导出 Lumina 专用零缝隙 SVG！', 'success');
+    });
+
+    $('btnExportPng').addEventListener('click', () => {
+      if (!state.labels) return;
+      const baseName = (state.fileName || 'lumina').replace(/\.[^/.]+$/, '');
+      const a = document.createElement('a');
+      a.href = $('canvasCleaned').toDataURL('image/png');
+      a.download = `${baseName}-cleaned.png`;
+      a.click();
+      showToast('已导出净化去杂后的 PNG！', 'success');
+    });
+
+    // 初始化
+    window.addEventListener('resize', () => { syncAllIndicators(); if (state.sourceImg) fitToViewport(); });
+    renderPresets();
+    applyPreset('high_fidelity_64', true);
+    requestAnimationFrame(syncAllIndicators);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(syncAllIndicators);
+    }
+  </script>
+</body>
+</html>
