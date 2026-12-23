@@ -1,11 +1,12 @@
 # Lumina SVG 净化转换工坊 — 项目交接文档
 
-**文档版本**：v4.1（明亮工作室 UI 版 · 全量 Bug 修复版）  
+**文档版本**：v4.2（明亮工作室 UI 版 · 算法对称与性能加固版）  
 **交付形态**：纯前端单文件离线应用（Zero-Dependency Single-File Web App）  
 **核心交付物**：
-1. `lumina_svg_studio.html` — 主程序源码（含完整 HTML 结构、CSS 变量设计系统与原生 ES2020 图像处理/矢量化引擎）。
-2. `lumina_svg_studio_docs.md` — 面向终端用户与算法原理的产品功能说明书。
-3. `lumina_svg_handover.md` — 本文档，面向后续研发与维护人员的工程交接手册。
+1. `lumina_svg_3.html` — 主程序源码（含完整 HTML 结构、CSS 变量设计系统与原生 ES2020 图像处理/矢量化引擎）。
+2. `index.html` — 静态托管入口跳转页（适配 GitHub Pages 直接访问）。
+3. `README.md` — 面向终端用户的中英文项目介绍与快速开始指南。
+4. `lumina_svg.md` — 本文档，面向后续研发与维护人员的工程交接手册。
 
 ---
 
@@ -19,15 +20,15 @@
 
 ### 1.2 部署与运行方式
 * **部署要求**：无需 Node.js、无需构建打包工具（Webpack/Vite）、无需后端服务器或外部 CDN。
-* **本地运行**：直接双击 `lumina_svg_studio.html` 即可在 Chrome 90+、Edge 90+、Firefox 90+、Safari 15+ 中离线运行；也可直接托管至任意静态网页空间（GitHub Pages / Nginx / OSS）。
+* **本地运行**：直接双击 `lumina_svg_3.html` 即可在 Chrome 90+、Edge 90+、Firefox 90+、Safari 15+ 中离线运行；也可直接托管至任意静态网页空间（GitHub Pages / Nginx / OSS，通过 `index.html` 自动跳转）。
 
 ---
 
 ## 2. 单文件代码结构地图
 
-`lumina_svg_studio.html` 内部按职责严格划分为三大区块，维护时可直接按注释锚点定位：
+`lumina_svg_3.html` 内部按职责严格划分为三大区块，维护时可直接按注释锚点定位：
 
-### 2.1 `<style>` 样式与设计系统（第 7–825 行）
+### 2.1 `<style>` 样式与设计系统（第 7–1622 行）
 * **CSS Design Tokens（`:root`）**：定义明亮工作室浅色主题色板（`--bg-app: #F4F6F9`、`--bg-surface: #FFFFFF`、`--accent: #2563EB`）、弹簧缓动曲线（`--spring: cubic-bezier(0.22, 1, 0.36, 1)`）与多层阴影系统。
 * **三栏响应式工作台布局**：
   * `.topbar`（固定高度 `56px`）：品牌标识、双模式动态滑动分段切换器（`#modeSegmented`）、快捷键浮层与上传入口。
@@ -37,10 +38,10 @@
     * `.panel-right`（固定宽 `296px`，可折叠）：智能色板列表（`#paletteList`）与底部滑出合并栏（`#mergeBar`）。
   * **全局浮层**：全窗口拖拽蒙层（`#dragOverlay`）、全局参数悬浮说明书（`#globalTooltip`）、Toast 通知栈（`#toastStack`）。
 
-### 2.2 `<body>` DOM 结构（第 827–1157 行）
+### 2.2 `<body>` DOM 结构（第 1624–2092 行）
 * **关键约定**：小白模式与高级模式共用同一套底层表单控件（`#maxRes`、`#denoise`、`#maxColors` 等均挂载在 `#advancedView` 内），小白模式的操作通过 `syncControlsUI()` 与事件代理双向同步，确保单一数据源（Single Source of Truth）。
 
-### 2.3 `<script>` 核心逻辑模块（第 1159–2060 行）
+### 2.3 `<script>` 核心逻辑模块（第 2094–3877 行）
 | 模块区块 | 核心函数 / 变量 | 职责说明 |
 | :--- | :--- | :--- |
 | **配置与文案数据** | `PRESETS`、`TOOLTIPS` | 存储 $12$ 套预设参数、中英双语前置 AI 修图词及 $15$ 项高级参数悬浮说明 |
@@ -83,7 +84,7 @@ state = {
 
 ## 4. 关键算法细节与工程防坑说明（重要）
 
-后续接手维护时，以下 6 项底层机制已针对生产边界做过专项加固，修改时务必保留其约束：
+后续接手维护时，以下 10 项底层机制已针对生产边界做过专项加固，修改时务必保留其约束：
 
 1. **透明通道（Alpha）全流程隔离**
    * `alpha < 128` 的像素在阶段一滤波与锐化时直接跳过，防止透明区域默认的 `(0, 0, 0, 0)` 污染边缘颜色。
@@ -91,15 +92,25 @@ state = {
 2. **千万像素无碰撞边哈希编码**
    * 在 `runStage3()` 的 $(W+1) \times (H+1)$ 像素网格中，每个顶点最多向右（水平边 `isVert = 0`）和向下（垂直边 `isVert = 1`）各引出一条边。
    * 边键统一编码为 `ek = minV * 2 + isVert`，彻底规避了大乘数拼接在超高分辨率下整数进位导致的哈希碰撞。
-3. **小孤立闭合色块防吞噬保护**
+3. **开放共享弧段正反贝塞尔严格对称（零缝隙核心保证）**
+   * `buildBezier()` 处理开放弧段时通过 `prevSharp` 状态标记，确保任意尖角后紧邻平滑点时均补齐 `L mid(p, c)` 再接 `Q c mid(c, nx)`，使 `arc.fwd` 与 `arc.rev` 在几何上严格镜像重合，杜绝相邻色块缝隙。
+4. **四向交点左转贴内选边（防 8 字形自交路径）**
+   * `runStage3()` 中所有有向弧均保持色块内部在前进方向左侧；在棋盘格四向交点通过 `pickNextArc()` 优先左转 `(inDy, -inDx)` 贴紧同色内部，将自触接点拆分为独立无自交闭环，提升 3D 切片器布尔兼容性。
+5. **小孤立闭合色块防吞噬保护与透明外轮廓防啃缺口**
    * `simplifyPolyline()` 对 `closed === true` 的闭合环简化后，若剩余顶点数 $< 4$（即不足 $3$ 个独立角点），会强制回退保留原始多边形顶点；同时 `runStage3()` 会过滤 `fullClosed` 为空的路径，防止微小色块在简化后静默消失或虚增路径计数。
-4. **多遍扫描杂点小岛吞并（`removeSmallIslands`）**
-   * 单遍 BFS 在遇到两个不同颜色的微小杂点紧邻时，先被吞并的小岛可能变为第二个小岛的颜色而残留。当前实现采用最多 $3$ 轮的收敛扫描，确保所有小于物理面积阈值的孤立连通域彻底归并进周围主色。
-5. **色板清理与隐藏状态（`excluded`）兼容**
-   * 用户点击 `✕` 剔除背景色后，`palette[idx].excluded` 置为 `true`。`mergeCloseColors()` 与 `pruneRareColors()` 在自动合并时会自动跳过 `excluded` 颜色，且 `compactPalette()` 会完整保留 `excluded` 标记，防止用户隐藏的白底在二次清理时“复活”。
-6. **异步竞态丢弃与内存释放**
-   * 每次调用 `runPipeline()` 会生成递增局部常量 `const myRun = ++state.runId`，在每个 `await nextFrame()` 断点后校验 `if (myRun !== state.runId) return;`，确保快速连点滑块或预设时，旧任务不会覆盖新结果。
-   * 导出 SVG 创建的 `Blob URL` 通过 `setTimeout(() => URL.revokeObjectURL(url), 1000)` 延迟回收，兼容 Safari 与慢速磁盘写入。
+   * `removeSmallIslands()` 采用最多 $3$ 轮的收敛扫描，且当小色块同时邻接实色与透明像素（`-1`）时优先并入实色邻域，避免透明 PNG 外轮廓被啃出缺口；仅纯悬浮孤立杂点清除为透明。
+6. **确定性聚类与最少 2 色保底**
+   * `runStage2()` 使用固定种子 `mulberry32` PRNG 初始化 K-Means++，保证微调杂点或 ΔE 参数时色板稳定可复现。
+   * `mergeCloseColors()` 与 `pruneRareColors()` 均保留至少 $2$ 种可见颜色，且自动跳过 `excluded` 隐藏色，防止高 ΔE 合并成纯色块或隐藏底色“复活”。
+7. **热循环查表与零临时数组优化**
+   * `runStage1()` 预计算 `BILATERAL_LUT` 指数查表消除千万次 `Math.exp()` 调用；锐化、去杂边与小岛 BFS 均改用标量偏移与预分配缓冲，消除逐像素临时数组 GC 抖动。
+8. **对比滑块裁剪与分辨率自适应视口**
+   * CSS 使用 `.layer-stack > canvas` 与固定像素尺寸的 `#canvasCompareLeft`，防止 `.compare-clip` 宽度变化压扁左侧原图；切换 `maxRes` 导致 `workW / workH` 变化时自动调用 `fitToViewport()`。
+9. **异步竞态丢弃、防抖清理与 Blob 安全导出**
+   * `runPipeline()` 入口先清除残留 `debounceTimer`，并生成递增局部常量 `const myRun = ++state.runId`，在每个 `await nextFrame()` 断点后校验 `if (myRun !== state.runId) return;`。
+   * SVG 与 PNG 导出统一使用 `Blob` + `URL.createObjectURL()` 并延迟 `1000ms` 回收，规避大图 `toDataURL` 超过浏览器链接长度限制导致静默下载失败。
+10. **Pointer Events 触屏兼容与历史栈一致性**
+    * 画布平移、对比滑块与单击取色采用 Pointer Events，兼容鼠标/触屏/手写笔；撤销/重做与重置色板同步还原 `prunedColorsCount`。
 
 ---
 
@@ -115,7 +126,7 @@ state = {
 3. 在事件绑定区将该控件 ID 加入对应阶段监听数组（Stage 1 / Stage 2 / Stage 3），并在 `applyPreset()` 与 `syncControlsUI()` 中补全读写与数值格式化逻辑。
 
 ### 5.3 如何调整输出 SVG 的物理单位或元数据？
-* 定位至 `runStage3()` 函数末尾的 `svgStr` 模板字符串（约第 1682 行）。当前导出格式为原生像素尺寸 `width="${outW}" height="${outH}" viewBox="0 0 ${outW} ${outH}"`。如需写入自定义元数据（如 `<metadata>` 标签记录预设名与色数），可直接嵌入该模板中。
+* 定位至 `runStage3()` 函数末尾的 `svgStr` 模板字符串（约第 3131 行）。当前导出格式为原生像素尺寸 `width="${outW}" height="${outH}" viewBox="0 0 ${outW} ${outH}"`。如需写入自定义元数据（如 `<metadata>` 标签记录预设名与色数），可直接嵌入该模板中。
 
 ---
 

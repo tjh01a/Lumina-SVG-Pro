@@ -1042,6 +1042,7 @@
       position: relative;
       overflow: hidden;
       cursor: grab;
+      touch-action: none;
     }
     .viewport.grabbing { cursor: grabbing; }
 
@@ -1072,8 +1073,11 @@
     .viewport-transform.bg-dark { background: #1E293B; }
 
     .layer-stack { position: relative; width: 100%; height: 100%; }
-    .layer-stack canvas, .layer-stack .svg-container {
+    .layer-stack > canvas, .layer-stack > .svg-container {
       position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;
+    }
+    .compare-clip canvas {
+      position: absolute; top: 0; left: 0; display: block;
     }
     .svg-container svg { width: 100%; height: 100%; display: block; }
 
@@ -1096,6 +1100,7 @@
       background: #FFFFFF;
       box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18), 0 0 14px rgba(37, 99, 235, 0.35);
       z-index: 10; cursor: ew-resize; display: none;
+      touch-action: none;
     }
     .compare-handle {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -2224,6 +2229,7 @@
       labels: null,
       basePalette: [],
       baseLabels: null,
+      basePrunedColorsCount: 0,
       history: [],
       historyIdx: -1,
       removedSpeckles: 0,
@@ -2282,6 +2288,25 @@
     function labDistSq(l1, l2) {
       const dL = l1[0] - l2[0], da = l1[1] - l2[1], db = l1[2] - l2[2];
       return dL * dL + da * da + db * db;
+    }
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // 预计算双边滤波指数查表（消除热循环千万次 Math.exp）
+    const BILATERAL_SIGMA_SQ = 2 * 30 * 30;
+    const BILATERAL_LUT_MAX = 20480;
+    const BILATERAL_LUT = new Float32Array(BILATERAL_LUT_MAX);
+    for (let d2 = 0; d2 < BILATERAL_LUT_MAX; d2++) {
+      BILATERAL_LUT[d2] = Math.exp(-d2 / BILATERAL_SIGMA_SQ);
     }
 
     async function copyText(text) {
@@ -2476,15 +2501,14 @@
       const contrastAmt = parseInt($('contrast').value, 10);
       const satAmt = parseInt($('saturation').value, 10);
 
-      let buf = new Uint8ClampedArray(srcData.data);
-      let tmp = new Uint8ClampedArray(buf.length);
+      const buf = new Uint8ClampedArray(srcData.data);
+      const tmp = new Uint8ClampedArray(buf.length);
 
-      const sigmaSq = 2 * 30 * 30;
       for (let it = 0; it < denoiseIter; it++) {
         for (let y = 0; y < h; y++) {
-          const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+          const y0 = y > 0 ? y - 1 : 0, y1 = y < h - 1 ? y + 1 : h - 1;
           for (let x = 0; x < w; x++) {
-            const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
+            const x0 = x > 0 ? x - 1 : 0, x1 = x < w - 1 ? x + 1 : w - 1;
             const idx = (y * w + x) * 4;
             const ca = buf[idx + 3];
             if (ca < 128) {
@@ -2494,13 +2518,15 @@
             const cr = buf[idx], cg = buf[idx + 1], cb = buf[idx + 2];
             let sr = 0, sg = 0, sb = 0, swSum = 0;
             for (let ny = y0; ny <= y1; ny++) {
+              const rowOff = ny * w;
               for (let nx = x0; nx <= x1; nx++) {
-                const ni = (ny * w + nx) * 4;
+                const ni = (rowOff + nx) * 4;
                 if (buf[ni + 3] < 128) continue;
                 const nr = buf[ni], ng = buf[ni + 1], nb = buf[ni + 2];
-                const d2 = (nr - cr) ** 2 + (ng - cg) ** 2 + (nb - cb) ** 2;
+                const dr = nr - cr, dg = ng - cg, db = nb - cb;
+                const d2 = dr * dr + dg * dg + db * db;
                 const sp = (nx === x && ny === y) ? 2.0 : ((nx === x || ny === y) ? 1.0 : 0.7);
-                const wt = sp * Math.exp(-d2 / sigmaSq);
+                const wt = sp * (d2 < BILATERAL_LUT_MAX ? BILATERAL_LUT[d2] : 0);
                 sr += nr * wt; sg += ng * wt; sb += nb * wt; swSum += wt;
               }
             }
@@ -2513,23 +2539,27 @@
       if (sharpenAmt > 0) {
         tmp.set(buf);
         const k = sharpenAmt * 1.3;
+        const rowStride = w * 4;
         for (let y = 1; y < h - 1; y++) {
+          const rowOff = y * rowStride;
           for (let x = 1; x < w - 1; x++) {
-            const idx = (y * w + x) * 4;
+            const idx = rowOff + x * 4;
             if (buf[idx + 3] < 128) continue;
-            const nIdx = [
-              ((y - 1) * w + x) * 4,
-              ((y + 1) * w + x) * 4,
-              (y * w + x - 1) * 4,
-              (y * w + x + 1) * 4
-            ];
+            const iUp = idx - rowStride, iDn = idx + rowStride, iLt = idx - 4, iRt = idx + 4;
+            const uOk = buf[iUp + 3] >= 128 ? 1 : 0;
+            const dOk = buf[iDn + 3] >= 128 ? 1 : 0;
+            const lOk = buf[iLt + 3] >= 128 ? 1 : 0;
+            const rOk = buf[iRt + 3] >= 128 ? 1 : 0;
+            const wSum = 2 + uOk + dOk + lOk + rOk;
             for (let c = 0; c < 3; c++) {
-              let sum = buf[idx + c] * 2, wSum = 2;
-              for (let d = 0; d < 4; d++) {
-                if (buf[nIdx[d] + 3] >= 128) { sum += buf[nIdx[d] + c]; wSum++; }
-              }
+              const cv = buf[idx + c];
+              let sum = cv * 2;
+              if (uOk) sum += buf[iUp + c];
+              if (dOk) sum += buf[iDn + c];
+              if (lOk) sum += buf[iLt + c];
+              if (rOk) sum += buf[iRt + c];
               const blur = sum / wSum;
-              tmp[idx + c] = buf[idx + c] + (buf[idx + c] - blur) * k;
+              tmp[idx + c] = cv + (cv - blur) * k;
             }
             tmp[idx + 3] = buf[idx + 3];
           }
@@ -2603,7 +2633,8 @@
       }
       const actualK = Math.min(kCap, numB);
 
-      // 加权 K-Means++ 初始化
+      // 确定性加权 K-Means++ 初始化（固定种子避免微调滑块时随机抖动）
+      const rand = mulberry32((w * 73856093) ^ (h * 19349663) ^ (numB * 83492791) ^ actualK);
       let maxI = 0;
       for (let i = 1; i < numB; i++) if (buckets[i].count > buckets[maxI].count) maxI = i;
       const centroids = [[...buckets[maxI].lab]];
@@ -2620,7 +2651,7 @@
           wSum += minDists[i] * buckets[i].count;
         }
         if (maxD < earlyStopSq || wSum <= 0) break;
-        let rv = Math.random() * wSum, chosen = 0;
+        let rv = rand() * wSum, chosen = 0;
         for (let i = 0; i < numB; i++) {
           rv -= minDists[i] * buckets[i].count;
           if (rv <= 0) { chosen = i; break; }
@@ -2672,31 +2703,33 @@
       const labels = new Int32Array(totalPx);
       for (let i = 0; i < totalPx; i++) labels[i] = pxBucket[i] < 0 ? -1 : bucketToPal[pxBucket[i]];
 
-      // 护线版抗锯齿杂边消除（跳过透明像素）
+      // 护线版抗锯齿杂边消除（跳过透明像素，零临时数组分配）
       if (fringeOn && fringeIter > 0 && palette.length >= 3) {
         const nextLabels = new Int32Array(labels);
+        const matchFringe = (c, pC, a, b) => {
+          if (a < 0 || b < 0 || a === b || a === c || b === c) return -1;
+          const pA = palette[a], pB = palette[b];
+          const abR = pB.r - pA.r, abG = pB.g - pA.g, abB = pB.b - pA.b;
+          const lenSq = abR * abR + abG * abG + abB * abB;
+          if (lenSq <= 600) return -1;
+          const t = ((pC.r - pA.r) * abR + (pC.g - pA.g) * abG + (pC.b - pA.b) * abB) / lenSq;
+          if (t <= 0.12 || t >= 0.88) return -1;
+          const dr = pC.r - (pA.r + t * abR);
+          const dg = pC.g - (pA.g + t * abG);
+          const db = pC.b - (pA.b + t * abB);
+          return (dr * dr + dg * dg + db * db) < 1200 ? (t < 0.5 ? a : b) : -1;
+        };
         for (let it = 0; it < fringeIter; it++) {
           for (let y = 1; y < h - 1; y++) {
+            const rowOff = y * w;
             for (let x = 1; x < w - 1; x++) {
-              const i = y * w + x, c = labels[i];
+              const i = rowOff + x, c = labels[i];
               if (c < 0) continue;
               const pC = palette[c];
               if (protectLines && pC.lab[0] < 28) continue;
-              const pairs = [[labels[i - w], labels[i + w]], [labels[i - 1], labels[i + 1]]];
-              for (const [a, b] of pairs) {
-                if (a >= 0 && b >= 0 && a !== b && a !== c && b !== c) {
-                  const pA = palette[a], pB = palette[b];
-                  const abR = pB.r - pA.r, abG = pB.g - pA.g, abB = pB.b - pA.b;
-                  const lenSq = abR * abR + abG * abG + abB * abB;
-                  if (lenSq > 600) {
-                    const t = ((pC.r - pA.r) * abR + (pC.g - pA.g) * abG + (pC.b - pA.b) * abB) / lenSq;
-                    if (t > 0.12 && t < 0.88) {
-                      const errSq = (pC.r - (pA.r + t * abR)) ** 2 + (pC.g - (pA.g + t * abG)) ** 2 + (pC.b - (pA.b + t * abB)) ** 2;
-                      if (errSq < 1200) { nextLabels[i] = t < 0.5 ? a : b; break; }
-                    }
-                  }
-                }
-              }
+              let rep = matchFringe(c, pC, labels[i - w], labels[i + w]);
+              if (rep < 0) rep = matchFringe(c, pC, labels[i - 1], labels[i + 1]);
+              if (rep >= 0) nextLabels[i] = rep;
             }
           }
           labels.set(nextLabels);
@@ -2734,9 +2767,11 @@
       const tSq = thresh * thresh;
       const alive = palette.map((p, i) => ({ ...p, count: counts[i], alive: counts[i] > 0, excluded: Boolean(p.excluded) }));
       const remap = new Int32Array(palette.length).map((_, i) => i);
+      let aliveVisible = 0;
+      for (let i = 0; i < alive.length; i++) if (alive[i].alive && !alive[i].excluded) aliveVisible++;
       let mergedCount = 0;
 
-      while (true) {
+      while (aliveVisible > 2) {
         let bi = -1, bj = -1, bd = tSq;
         for (let i = 0; i < alive.length; i++) {
           if (!alive[i].alive || alive[i].excluded) continue;
@@ -2756,6 +2791,7 @@
         alive[keep].lab = rgbToLab(alive[keep].r, alive[keep].g, alive[keep].b);
         alive[keep].count = wt;
         alive[drop].alive = false;
+        aliveVisible--;
         for (let k = 0; k < remap.length; k++) if (remap[k] === drop) remap[k] = keep;
         mergedCount++;
       }
@@ -2821,6 +2857,8 @@
 
       const visited = new Uint8Array(total);
       const queue = new Int32Array(total);
+      const nKeys = new Int32Array(128);
+      const nCnts = new Int32Array(128);
       let totalRemoved = 0;
 
       for (let pass = 0; pass < 3; pass++) {
@@ -2829,23 +2867,54 @@
         for (let i = 0; i < total; i++) {
           if (visited[i] || labels[i] < 0) continue;
           const col = labels[i];
-          let head = 0, tail = 0;
+          let head = 0, tail = 0, nLen = 0, trackN = true;
           queue[tail++] = i; visited[i] = 1;
-          const nMap = new Map();
+
+          const recordNeighbor = nc => {
+            if (!trackN) return;
+            for (let m = 0; m < nLen; m++) {
+              if (nKeys[m] === nc) { nCnts[m]++; return; }
+            }
+            if (nLen < nKeys.length) { nKeys[nLen] = nc; nCnts[nLen] = 1; nLen++; }
+          };
+
           while (head < tail) {
             const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
-            const dirs = [cx > 0 ? curr - 1 : -1, cx < w - 1 ? curr + 1 : -1, cy > 0 ? curr - w : -1, cy < h - 1 ? curr + w : -1];
-            for (let d = 0; d < 4; d++) {
-              const ni = dirs[d];
-              if (ni === -1) continue;
-              const nc = labels[ni];
+            if (cx > 0) {
+              const ni = curr - 1, nc = labels[ni];
               if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } }
-              else nMap.set(nc, (nMap.get(nc) || 0) + 1);
+              else recordNeighbor(nc);
             }
+            if (cx < w - 1) {
+              const ni = curr + 1, nc = labels[ni];
+              if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } }
+              else recordNeighbor(nc);
+            }
+            if (cy > 0) {
+              const ni = curr - w, nc = labels[ni];
+              if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } }
+              else recordNeighbor(nc);
+            }
+            if (cy < h - 1) {
+              const ni = curr + w, nc = labels[ni];
+              if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } }
+              else recordNeighbor(nc);
+            }
+            if (trackN && tail >= minAreaPx) trackN = false;
           }
-          if (tail < minAreaPx && tail < totalOpaque && nMap.size > 0) {
-            let bestN = null, bestB = -1;
-            for (const [nc, cnt] of nMap.entries()) if (cnt > bestB) { bestB = cnt; bestN = nc; }
+
+          if (tail < minAreaPx && tail < totalOpaque && nLen > 0) {
+            // 优先并入接触最长的实色邻域，防止透明 PNG 边缘轮廓被啃出缺口；纯悬浮孤立杂点才清为透明
+            let bestOpaque = -1, bestOpaqueB = -1, hasTransparent = false;
+            for (let m = 0; m < nLen; m++) {
+              const nc = nKeys[m], cnt = nCnts[m];
+              if (nc >= 0) {
+                if (cnt > bestOpaqueB) { bestOpaqueB = cnt; bestOpaque = nc; }
+              } else {
+                hasTransparent = true;
+              }
+            }
+            const bestN = bestOpaque >= 0 ? bestOpaque : (hasTransparent ? -1 : null);
             if (bestN !== null) {
               for (let k = 0; k < tail; k++) labels[queue[k]] = bestN;
               if (bestN < 0) totalOpaque -= tail;
@@ -2985,7 +3054,12 @@
         if (col < 0) return;
         const g = colorGraphs[col];
         if (!g.has(sv)) g.set(sv, []);
-        g.get(sv).push({ arc, dir, endV: ev, used: false });
+        const p = arc.pts, last = p.length - 1;
+        const outDx = dir === 1 ? (p[1][0] - p[0][0]) : (p[last - 1][0] - p[last][0]);
+        const outDy = dir === 1 ? (p[1][1] - p[0][1]) : (p[last - 1][1] - p[last][1]);
+        const inDx = dir === 1 ? (p[last][0] - p[last - 1][0]) : (p[0][0] - p[1][0]);
+        const inDy = dir === 1 ? (p[last][1] - p[last - 1][1]) : (p[0][1] - p[1][1]);
+        g.get(sv).push({ arc, dir, endV: ev, outDx, outDy, inDx, inDy, used: false });
       }
 
       for (const arc of arcs) {
@@ -2997,6 +3071,23 @@
           addDir(arc.rightCol, arc.endV, arc.startV, arc, -1);
         }
       }
+
+      const pickNextArc = (nl, prev) => {
+        if (!nl || nl.length === 0) return null;
+        // 屏幕坐标系下色块内部恒在前进方向左侧：四向棋盘交点优先左转 (inDy, -inDx) 贴紧同色内部，拆分为无自交独立闭环
+        let best = null, bestRank = 99;
+        const lx = prev.inDy, ly = -prev.inDx;
+        for (let i = 0; i < nl.length; i++) {
+          const cand = nl[i];
+          if (cand.used) continue;
+          let rank = 3;
+          if (cand.outDx === lx && cand.outDy === ly) rank = 0;
+          else if (cand.outDx === prev.inDx && cand.outDy === prev.inDy) rank = 1;
+          else if (cand.outDx === -lx && cand.outDy === -ly) rank = 2;
+          if (rank < bestRank) { bestRank = rank; best = cand; if (rank === 0) break; }
+        }
+        return best;
+      };
 
       const maxGuard = Math.max(200000, arcs.length * 2);
       for (let col = 0; col < palette.length; col++) {
@@ -3011,8 +3102,7 @@
               if (first) { d += `M${cmd.start[0]} ${cmd.start[1]}${cmd.body}`; first = false; }
               else d += cmd.body;
               if (curr.endV === sv) break;
-              const nl = g.get(curr.endV);
-              curr = nl ? nl.find(n => !n.used) : null;
+              curr = pickNextArc(g.get(curr.endV), curr);
             }
             if (d) colorPaths[col].push(d + 'Z');
           }
@@ -3096,13 +3186,17 @@
       }
       const s = [f(pts[0][0]), f(pts[0][1])];
       let body = '';
+      let prevSharp = true;
       for (let i = 1; i < pts.length - 1; i++) {
         const p = pts[i - 1], c = pts[i], nx = pts[i + 1];
-        const mx = f((c[0] + nx[0]) / 2), my = f((c[1] + nx[1]) / 2);
-        if (sharp(p, c, nx)) body += `L${f(c[0])} ${f(c[1])}`;
-        else {
-          if (i === 1) body += `L${f((p[0] + c[0]) / 2)} ${f((p[1] + c[1]) / 2)}`;
+        if (sharp(p, c, nx)) {
+          body += `L${f(c[0])} ${f(c[1])}`;
+          prevSharp = true;
+        } else {
+          if (prevSharp) body += `L${f((p[0] + c[0]) / 2)} ${f((p[1] + c[1]) / 2)}`;
+          const mx = f((c[0] + nx[0]) / 2), my = f((c[1] + nx[1]) / 2);
           body += `Q${f(c[0])} ${f(c[1])} ${mx} ${my}`;
+          prevSharp = false;
         }
       }
       const last = pts[pts.length - 1];
@@ -3114,7 +3208,8 @@
     function pushHistorySnapshot() {
       const snap = {
         labels: new Int32Array(state.labels),
-        palette: JSON.parse(JSON.stringify(state.palette))
+        palette: JSON.parse(JSON.stringify(state.palette)),
+        prunedColorsCount: state.prunedColorsCount
       };
       state.history = state.history.slice(0, state.historyIdx + 1);
       state.history.push(snap);
@@ -3134,6 +3229,7 @@
       state.historyIdx = idx;
       state.labels = new Int32Array(snap.labels);
       state.palette = JSON.parse(JSON.stringify(snap.palette));
+      state.prunedColorsCount = snap.prunedColorsCount ?? state.basePrunedColorsCount;
       state.selectedIndices.clear();
       updateHistoryButtons();
       runPipeline(3);
@@ -3141,6 +3237,8 @@
 
     // ==================== 流水线总控 ====================
     async function runPipeline(fromStage = 1) {
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = null;
       if (!state.sourceImg) return;
       const myRun = ++state.runId;
       const colorCap = parseInt($('maxColors').value, 10);
@@ -3158,10 +3256,14 @@
             const sc = maxRes / Math.max(w, h);
             w = Math.round(w * sc); h = Math.round(h * sc);
           }
+          const sizeChanged = state.workW !== w || state.workH !== h;
           state.workW = w; state.workH = h;
           [$('canvasOriginal'), $('canvasCleaned'), $('canvasCompareLeft')].forEach(c => { c.width = w; c.height = h; });
+          $('canvasCompareLeft').style.width = w + 'px';
+          $('canvasCompareLeft').style.height = h + 'px';
           $('viewportTransform').style.width = w + 'px';
           $('viewportTransform').style.height = h + 'px';
+          if (sizeChanged) fitToViewport();
 
           const ctxO = $('canvasOriginal').getContext('2d', { willReadFrequently: true });
           ctxO.clearRect(0, 0, w, h);
@@ -3183,6 +3285,7 @@
           state.prunedColorsCount = r2.prunedColorsCount;
           state.baseLabels = new Int32Array(r2.labels);
           state.basePalette = JSON.parse(JSON.stringify(r2.palette));
+          state.basePrunedColorsCount = r2.prunedColorsCount;
           state.selectedIndices.clear();
           state.history = [];
           state.historyIdx = -1;
@@ -3207,6 +3310,7 @@
         const kb = (new Blob([state.svgString]).size / 1024).toFixed(1);
 
         $('exportSvgLabel').textContent = `导出干净 SVG (${kb} KB)`;
+        $('btnExportPng').textContent = `导出净化 PNG (${state.workW}×${state.workH})`;
         $('dockMetrics').innerHTML = `
           <span><strong>${activeCols}</strong>/${colorCap} 色</span>
           <span>·</span>
@@ -3423,6 +3527,7 @@
       if (!btn) return;
       $('wizCleanSeg').querySelectorAll('.clean-seg-btn').forEach(b => b.classList.toggle('active', b === btn));
       const lv = btn.dataset.clean;
+      $('fringe').checked = true;
       if (lv === 'light') {
         $('denoise').value = 1; $('fringeIter').value = 1; $('minColorPct').value = 0.1; $('speckleScale').value = 0.5; $('deltaE').value = 4;
       } else if (lv === 'standard') {
@@ -3482,23 +3587,33 @@
       applyTransform();
     }, { passive: false });
 
-    // 平移、对比滑块拖拽 & 单击取色定位
-    let isPanning = false, isDraggingCmp = false, sx0 = 0, sy0 = 0, moved = 0;
-    $('compareDivider').addEventListener('mousedown', e => {
+    // 平移、对比滑块拖拽 & 单击取色定位（Pointer Events，同时兼容鼠标/触屏/手写笔）
+    let isPanning = false, isDraggingCmp = false, activePointerId = null, sx0 = 0, sy0 = 0, moved = 0;
+    $('compareDivider').addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
       isDraggingCmp = true;
+      activePointerId = e.pointerId;
       $('compareDivider').classList.add('dragging');
+      if ($('compareDivider').setPointerCapture) {
+        try { $('compareDivider').setPointerCapture(e.pointerId); } catch (_) {}
+      }
     });
-    $('viewport').addEventListener('mousedown', e => {
-      if (!state.sourceImg || e.button !== 0) return;
-      isPanning = true; sx0 = e.clientX; sy0 = e.clientY; moved = 0;
+    $('viewport').addEventListener('pointerdown', e => {
+      if (!state.sourceImg || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      isPanning = true;
+      activePointerId = e.pointerId;
+      sx0 = e.clientX; sy0 = e.clientY; moved = 0;
       $('viewport').classList.add('grabbing');
     });
-    window.addEventListener('mousemove', e => {
+    window.addEventListener('pointermove', e => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (isDraggingCmp) {
         const rect = $('viewportTransform').getBoundingClientRect();
-        state.compareRatio = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
-        updateViewMode();
+        if (rect.width > 0) {
+          state.compareRatio = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+          updateViewMode();
+        }
         return;
       }
       if (isPanning) {
@@ -3509,16 +3624,19 @@
         applyTransform();
       }
     });
-    window.addEventListener('mouseup', e => {
+    const endPointerDrag = (e, cancelled = false) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
       if (isDraggingCmp) {
         isDraggingCmp = false;
+        activePointerId = null;
         $('compareDivider').classList.remove('dragging');
         return;
       }
       if (isPanning) {
         isPanning = false;
+        activePointerId = null;
         $('viewport').classList.remove('grabbing');
-        if (moved < 5 && state.labels) {
+        if (!cancelled && moved < 5 && state.labels) {
           const rect = $('viewportTransform').getBoundingClientRect();
           const ix = Math.floor((e.clientX - rect.left) / state.zoom);
           const iy = Math.floor((e.clientY - rect.top) / state.zoom);
@@ -3538,7 +3656,9 @@
           }
         }
       }
-    });
+    };
+    window.addEventListener('pointerup', e => endPointerDrag(e, false));
+    window.addEventListener('pointercancel', e => endPointerDrag(e, true));
 
     // 色板操作：撤销、重做、重置、合并、清理极少色、全选
     $('btnUndo').addEventListener('click', () => { if (state.historyIdx > 0) applyHistoryAt(state.historyIdx - 1); });
@@ -3547,6 +3667,7 @@
       if (!state.baseLabels) return;
       state.labels = new Int32Array(state.baseLabels);
       state.palette = JSON.parse(JSON.stringify(state.basePalette));
+      state.prunedColorsCount = state.basePrunedColorsCount;
       state.selectedIndices.clear();
       pushHistorySnapshot();
       showToast('已重置为初始提取色板');
@@ -3555,7 +3676,13 @@
 
     $('btnConfirmMerge').addEventListener('click', () => {
       if (state.selectedIndices.size < 2) return;
-      const arr = Array.from(state.selectedIndices).sort((a, b) => state.palette[b].count - state.palette[a].count);
+      // 优先以可见颜色中占比最大者为合并目标，避免误把画面并入已隐藏背景色
+      const arr = Array.from(state.selectedIndices).sort((a, b) => {
+        const ea = state.palette[a].excluded ? 1 : 0;
+        const eb = state.palette[b].excluded ? 1 : 0;
+        if (ea !== eb) return ea - eb;
+        return state.palette[b].count - state.palette[a].count;
+      });
       const target = arr[0], dropSet = new Set(arr.slice(1));
       for (let i = 0; i < state.labels.length; i++) if (state.labels[i] >= 0 && dropSet.has(state.labels[i])) state.labels[i] = target;
       state.palette = computePaletteStats(state.labels, state.palette, state.workW, state.workH);
@@ -3579,9 +3706,14 @@
     });
 
     $('btnSelectAll').addEventListener('click', () => {
-      const actives = state.palette.map((p, i) => p.count > 0 ? i : -1).filter(i => i !== -1);
-      if (state.selectedIndices.size === actives.length) state.selectedIndices.clear();
-      else actives.forEach(i => state.selectedIndices.add(i));
+      // 全选仅包含可见（未隐藏）颜色，避免合并时误选已剔除底色
+      const actives = state.palette.map((p, i) => (!p.excluded && p.count > 0) ? i : -1).filter(i => i !== -1);
+      const allSelected = actives.length > 0 && actives.every(i => state.selectedIndices.has(i));
+      if (allSelected) state.selectedIndices.clear();
+      else {
+        state.selectedIndices.clear();
+        actives.forEach(i => state.selectedIndices.add(i));
+      }
       renderPalette();
     });
 
@@ -3618,6 +3750,8 @@
       state.fileName = name;
       state.origW = img.width;
       state.origH = img.height;
+      state.workW = 0;
+      state.workH = 0;
 
       $('emptyGallery').style.display = 'none';
       $('viewportTransform').style.display = 'block';
@@ -3673,6 +3807,10 @@
       $('dragOverlay').classList.remove('active');
       if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
     });
+    $('dragOverlay').addEventListener('click', () => {
+      dragCounter = 0;
+      $('dragOverlay').classList.remove('active');
+    });
 
     // 剪贴板粘贴与全局快捷键
     window.addEventListener('paste', e => {
@@ -3716,11 +3854,16 @@
     $('btnExportPng').addEventListener('click', () => {
       if (!state.labels) return;
       const baseName = (state.fileName || 'lumina').replace(/\.[^/.]+$/, '');
-      const a = document.createElement('a');
-      a.href = $('canvasCleaned').toDataURL('image/png');
-      a.download = `${baseName}-cleaned.png`;
-      a.click();
-      showToast('已导出净化去杂后的 PNG！', 'success');
+      $('canvasCleaned').toBlob(blob => {
+        if (!blob) { showToast('PNG 导出失败，请重试'); return; }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${baseName}-cleaned.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`已导出净化 PNG（${state.workW}×${state.workH} px）！`, 'success');
+      }, 'image/png');
     });
 
     // 初始化
