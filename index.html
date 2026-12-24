@@ -2882,6 +2882,7 @@
         finalLabels: null,
         finalPalette: [],
         manualOverrides: new Map(),
+        manualMerges: new Map(),
         refinedSvgString: '',
         refinedSvgBytes: 0,
         refinedPathCount: 0,
@@ -2905,29 +2906,70 @@
       return _utf8Encoder ? _utf8Encoder.encode(str).length : str.length;
     }
 
+    // ==================== P1: 线性光 LUT + OKLab(×100) + 梯度降权显著性量化 ====================
+    const _srgbToLinLut = new Float32Array(256);
+    for (let _v = 0; _v < 256; _v++) {
+      const _c = _v / 255;
+      _srgbToLinLut[_v] = _c > 0.04045 ? Math.pow((_c + 0.055) / 1.055, 2.4) : _c / 12.92;
+    }
+    function srgbByteToLin(v) {
+      const idx = v <= 0 ? 0 : (v >= 255 ? 255 : Math.round(v));
+      return _srgbToLinLut[idx];
+    }
+    function linToSrgbByte(lin) {
+      const c = lin <= 0 ? 0 : (lin >= 1 ? 1 : lin);
+      const s = c > 0.0031308 ? (1.055 * Math.pow(c, 1 / 2.4) - 0.055) : (12.92 * c);
+      return Math.max(0, Math.min(255, Math.round(s * 255)));
+    }
+
     function quantizeImageLab(data, w, h, kCap, earlyStopSq = 4, maxIters = 12) {
       const totalPx = w * h;
       const BUCKETS = 32768;
       const bCnt = new Int32Array(BUCKETS);
-      const bR = new Float64Array(BUCKETS), bG = new Float64Array(BUCKETS), bB = new Float64Array(BUCKETS);
+      const bWt = new Float64Array(BUCKETS);
+      const bRL = new Float64Array(BUCKETS), bGL = new Float64Array(BUCKETS), bBL = new Float64Array(BUCKETS);
       const pxBucket = new Int32Array(totalPx);
       let opaqueCount = 0;
 
-      for (let i = 0; i < totalPx; i++) {
-        const idx = i * 4;
-        if (data[idx + 3] < 128) { pxBucket[i] = -1; continue; }
-        opaqueCount++;
-        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-        pxBucket[i] = key;
-        bCnt[key]++; bR[key] += r; bG[key] += g; bB[key] += b;
+      // 边缘降权采样：局部梯度越大的抗锯齿混合边，对直方图代表色与聚类权重越低
+      const invG0Sq = 1 / (110 * 110);
+      for (let y = 0; y < h; y++) {
+        const y0 = y > 0 ? y - 1 : 0, y1 = y < h - 1 ? y + 1 : h - 1;
+        const rOff = y * w, rUp = y0 * w, rDn = y1 * w;
+        for (let x = 0; x < w; x++) {
+          const i = rOff + x;
+          const idx = i * 4;
+          if (data[idx + 3] < 128) { pxBucket[i] = -1; continue; }
+          opaqueCount++;
+          const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+          let wt = 1.0;
+          if (w > 2 && h > 2) {
+            const x0 = x > 0 ? x - 1 : 0, x1 = x < w - 1 ? x + 1 : w - 1;
+            const iL = (rOff + x0) * 4, iR = (rOff + x1) * 4, iU = (rUp + x) * 4, iD = (rDn + x) * 4;
+            const gx = Math.abs(data[iR] - data[iL]) + Math.abs(data[iR + 1] - data[iL + 1]) + Math.abs(data[iR + 2] - data[iL + 2]);
+            const gy = Math.abs(data[iD] - data[iU]) + Math.abs(data[iD + 1] - data[iU + 1]) + Math.abs(data[iD + 2] - data[iU + 2]);
+            const gSq = gx * gx + gy * gy;
+            wt = 1 / (1 + gSq * invG0Sq);
+          }
+          const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+          pxBucket[i] = key;
+          bCnt[key]++;
+          bWt[key] += wt;
+          bRL[key] += _srgbToLinLut[r] * wt;
+          bGL[key] += _srgbToLinLut[g] * wt;
+          bBL[key] += _srgbToLinLut[b] * wt;
+        }
       }
 
       const buckets = [];
       for (let k = 0; k < BUCKETS; k++) {
         if (bCnt[k] > 0) {
-          const r = bR[k] / bCnt[k], g = bG[k] / bCnt[k], b = bB[k] / bCnt[k];
-          buckets.push({ key: k, r, g, b, count: bCnt[k], lab: rgbToLab(r, g, b) });
+          const wtSum = bWt[k] || bCnt[k];
+          const lr = bRL[k] / wtSum, lg = bGL[k] / wtSum, lb = bBL[k] / wtSum;
+          const r = linToSrgbByte(lr), g = linToSrgbByte(lg), b = linToSrgbByte(lb);
+          const lab = rgbToLab(r, g, b);
+          const chroma = Math.hypot(lab[1], lab[2]);
+          buckets.push({ key: k, lr, lg, lb, r, g, b, count: bCnt[k], weight: wtSum, lab, chroma });
         }
       }
 
@@ -2938,10 +2980,11 @@
 
       const actualK = Math.min(kCap, numB);
       let maxI = 0;
-      for (let i = 1; i < numB; i++) if (buckets[i].count > buckets[maxI].count) maxI = i;
+      for (let i = 1; i < numB; i++) if (buckets[i].weight > buckets[maxI].weight) maxI = i;
       const centroids = [[...buckets[maxI].lab]];
       const minDists = new Float32Array(numB).fill(Infinity);
 
+      // 显著性 + 彩度加权 K-Means++：保护小面积高对比/高饱和重点色（眼白/红唇/文字）
       for (let c = 1; c < actualK; c++) {
         let wSum = 0, maxD = 0;
         const lastC = centroids[c - 1];
@@ -2949,12 +2992,13 @@
           const d = labDistSq(buckets[i].lab, lastC);
           if (d < minDists[i]) minDists[i] = d;
           if (minDists[i] > maxD) maxD = minDists[i];
-          wSum += minDists[i] * buckets[i].count;
+          wSum += minDists[i] * buckets[i].weight;
         }
         if (maxD < earlyStopSq || wSum <= 0) break;
         let chosen = 0, maxScore = -1;
         for (let i = 0; i < numB; i++) {
-          const sc = minDists[i] * Math.sqrt(buckets[i].count);
+          const bk = buckets[i];
+          const sc = minDists[i] * Math.pow(bk.weight, 0.35) * (1 + 0.028 * bk.chroma);
           if (sc > maxScore) { maxScore = sc; chosen = i; }
         }
         centroids.push([...buckets[chosen].lab]);
@@ -2966,14 +3010,14 @@
         const sL = new Float64Array(kCount), sA = new Float64Array(kCount), sB = new Float64Array(kCount), sW = new Float64Array(kCount);
         let changed = false;
         for (let i = 0; i < numB; i++) {
-          const lab = buckets[i].lab;
+          const bk = buckets[i], lab = bk.lab;
           let bestK = 0, bestD = Infinity;
           for (let k = 0; k < kCount; k++) {
             const d = labDistSq(lab, centroids[k]);
             if (d < bestD) { bestD = d; bestK = k; }
           }
           if (bAssign[i] !== bestK) { bAssign[i] = bestK; changed = true; }
-          const wt = buckets[i].count;
+          const wt = bk.weight;
           sL[bestK] += lab[0] * wt; sA[bestK] += lab[1] * wt; sB[bestK] += lab[2] * wt; sW[bestK] += wt;
         }
         for (let k = 0; k < kCount; k++) {
@@ -2982,19 +3026,21 @@
         if (!changed) break;
       }
 
-      const sR = new Float64Array(kCount), sG = new Float64Array(kCount), sB2 = new Float64Array(kCount), sW = new Float64Array(kCount);
+      // 在线性光空间加权求平均代表色，回转 sRGB 不发灰偏暗
+      const sRL = new Float64Array(kCount), sGL = new Float64Array(kCount), sBL = new Float64Array(kCount), sW = new Float64Array(kCount), sCnt = new Int32Array(kCount);
       for (let i = 0; i < numB; i++) {
         const k = bAssign[i], b = buckets[i];
-        sR[k] += b.r * b.count; sG[k] += b.g * b.count; sB2[k] += b.b * b.count; sW[k] += b.count;
+        sRL[k] += b.lr * b.weight; sGL[k] += b.lg * b.weight; sBL[k] += b.lb * b.weight;
+        sW[k] += b.weight; sCnt[k] += b.count;
       }
 
       const palette = [];
       const oldToNew = new Int32Array(kCount).fill(-1);
       for (let k = 0; k < kCount; k++) {
-        if (sW[k] <= 0) continue;
-        const r = Math.round(sR[k] / sW[k]), g = Math.round(sG[k] / sW[k]), b = Math.round(sB2[k] / sW[k]);
+        if (sCnt[k] <= 0 || sW[k] <= 0) continue;
+        const r = linToSrgbByte(sRL[k] / sW[k]), g = linToSrgbByte(sGL[k] / sW[k]), b = linToSrgbByte(sBL[k] / sW[k]);
         oldToNew[k] = palette.length;
-        palette.push({ r, g, b, lab: rgbToLab(r, g, b), hex: rgbToHex(r, g, b), count: sW[k], excluded: false });
+        palette.push({ r, g, b, lab: rgbToLab(r, g, b), hex: rgbToHex(r, g, b), count: sCnt[k], excluded: false });
       }
 
       const bucketToPal = new Int32Array(BUCKETS);
@@ -3013,16 +3059,16 @@
       return m ? { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) } : { r: 0, g: 0, b: 0 };
     }
     function rgbToLab(r, g, b) {
-      let R = r / 255, G = g / 255, B = b / 255;
-      R = R > 0.04045 ? Math.pow((R + 0.055) / 1.055, 2.4) : R / 12.92;
-      G = G > 0.04045 ? Math.pow((G + 0.055) / 1.055, 2.4) : G / 12.92;
-      B = B > 0.04045 ? Math.pow((B + 0.055) / 1.055, 2.4) : B / 12.92;
-      let X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
-      let Y = (R * 0.2126 + G * 0.7152 + B * 0.0722) / 1.00000;
-      let Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
-      const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + 16 / 116;
-      X = f(X); Y = f(Y); Z = f(Z);
-      return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+      // 感知均匀 OKLab (×100)，消除 CIE76 在蓝紫/高饱和色与肤色区的聚类失真
+      const lr = srgbByteToLin(r), lg = srgbByteToLin(g), lb = srgbByteToLin(b);
+      const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+      const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+      const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+      return [
+        (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s) * 100,
+        (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) * 100,
+        (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s) * 100
+      ];
     }
     function labDistSq(l1, l2) {
       const dL = l1[0] - l2[0], da = l1[1] - l2[1], db = l1[2] - l2[2];
@@ -3483,6 +3529,336 @@
     })();
 
 
+    // ==================== P0: 端点锁定亚像素松弛 + 多尺度真角点 + 对称 Philip Schneider 三次贝塞尔 ====================
+    function smoothArcSubpixel(pts, closed) {
+      const len = pts.length;
+      if (closed ? len < 6 : len < 4) return pts.map(p => [p[0], p[1]]);
+      const n = closed ? len - 1 : len;
+      const origX = new Float64Array(n), origY = new Float64Array(n);
+      const x = new Float64Array(n), y = new Float64Array(n);
+      const tx = new Float64Array(n), ty = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        origX[i] = x[i] = pts[i][0];
+        origY[i] = y[i] = pts[i][1];
+      }
+      const maxDrift = 0.46;
+      const stepPass = weight => {
+        const start = closed ? 0 : 1;
+        const end = closed ? n : n - 1;
+        if (!closed) { tx[0] = x[0]; ty[0] = y[0]; tx[n - 1] = x[n - 1]; ty[n - 1] = y[n - 1]; }
+        for (let i = start; i < end; i++) {
+          const prev = closed ? (i - 1 + n) % n : i - 1;
+          const next = closed ? (i + 1) % n : i + 1;
+          const avgX = (x[prev] + x[next]) * 0.5;
+          const avgY = (y[prev] + y[next]) * 0.5;
+          let nx = x[i] + (avgX - x[i]) * weight;
+          let ny = y[i] + (avgY - y[i]) * weight;
+          const minX = origX[i] - maxDrift, maxX = origX[i] + maxDrift;
+          const minY = origY[i] - maxDrift, maxY = origY[i] + maxDrift;
+          if (nx < minX) nx = minX; else if (nx > maxX) nx = maxX;
+          if (ny < minY) ny = minY; else if (ny > maxY) ny = maxY;
+          tx[i] = nx; ty[i] = ny;
+        }
+        x.set(tx); y.set(ty);
+      };
+      // Taubin 零收缩平滑 (λ=0.50, μ=-0.53) × 3 轮：消台阶且绝不缩水细线条/瞳孔
+      for (let it = 0; it < 3; it++) {
+        stepPass(0.50);
+        stepPass(-0.53);
+      }
+      const out = new Array(len);
+      for (let i = 0; i < n; i++) out[i] = [x[i], y[i]];
+      if (closed) out[n] = [x[0], y[0]];
+      return out;
+    }
+
+    function detectChordCorners(pts, closed, cornerDeg) {
+      const len = pts.length;
+      if (len < 4) return closed ? [0] : [0, len - 1];
+      const n = closed ? len - 1 : len;
+      const winDist = 3.2;
+      const cornerCos = Math.cos((Math.max(40, Math.min(165, cornerDeg)) * Math.PI) / 180);
+      const sharpScore = new Float32Array(n).fill(-2);
+
+      const getChordPt = (idx, dir) => {
+        let acc = 0, cur = idx;
+        const maxSteps = Math.min(n - 1, 10);
+        for (let s = 0; s < maxSteps; s++) {
+          const nxt = closed ? (cur + dir + n) % n : cur + dir;
+          if (!closed && (nxt < 0 || nxt >= n)) break;
+          acc += Math.hypot(pts[nxt][0] - pts[cur][0], pts[nxt][1] - pts[cur][1]);
+          cur = nxt;
+          if (acc >= winDist) break;
+        }
+        return pts[cur];
+      };
+
+      const start = closed ? 0 : 1;
+      const end = closed ? n : n - 1;
+      for (let i = start; i < end; i++) {
+        const pPrev = getChordPt(i, -1);
+        const pNext = getChordPt(i, 1);
+        const v1x = pPrev[0] - pts[i][0], v1y = pPrev[1] - pts[i][1];
+        const v2x = pNext[0] - pts[i][0], v2y = pNext[1] - pts[i][1];
+        const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+        if (l1 < 0.01 || l2 < 0.01) continue;
+        const c = (v1x * v2x + v1y * v2y) / (l1 * l2);
+        if (c > cornerCos) sharpScore[i] = c;
+      }
+
+      // 非极大值抑制：半径 2 个采样点内只保留最尖锐的真角点
+      const corners = [];
+      if (!closed) corners.push(0);
+      const rad = 2;
+      for (let i = start; i < end; i++) {
+        const sc = sharpScore[i];
+        if (sc <= cornerCos) continue;
+        let isMax = true;
+        for (let d = -rad; d <= rad; d++) {
+          if (d === 0) continue;
+          const j = closed ? (i + d + n) % n : i + d;
+          if (j < 0 || j >= n) continue;
+          if (sharpScore[j] > sc || (sharpScore[j] === sc && j < i)) { isMax = false; break; }
+        }
+        if (isMax) corners.push(i);
+      }
+      if (!closed) {
+        if (corners[corners.length - 1] !== n - 1) corners.push(n - 1);
+      } else if (corners.length < 2) {
+        // 光滑闭合环（圆/椭圆）：均分 2~4 个锚点以保证精确三次贝塞尔拟合
+        corners.length = 0;
+        const parts = n >= 16 ? 4 : 2;
+        for (let k = 0; k < parts; k++) corners.push(Math.floor((k * n) / parts));
+      }
+      return corners;
+    }
+
+    function fitCubicSpan(pts, tol, outSegs, depth = 0) {
+      const n = pts.length - 1;
+      if (n <= 0) return;
+      const p0 = pts[0], p3 = pts[n];
+      if (n === 1) {
+        outSegs.push({ type: 'L', p0, p3 });
+        return;
+      }
+
+      // 直线快速通道：Logo/构成主义海报直边保持刀锋锐利且大幅省字节
+      const dx = p3[0] - p0[0], dy = p3[1] - p0[1];
+      const chordLenSq = dx * dx + dy * dy;
+      const lineTol = Math.max(0.14, tol * 0.36);
+      let maxLineErrSq = 0;
+      for (let i = 1; i < n; i++) {
+        let esq;
+        if (chordLenSq < 1e-6) {
+          esq = (pts[i][0] - p0[0]) ** 2 + (pts[i][1] - p0[1]) ** 2;
+        } else {
+          const t = Math.max(0, Math.min(1, ((pts[i][0] - p0[0]) * dx + (pts[i][1] - p0[1]) * dy) / chordLenSq));
+          esq = (pts[i][0] - (p0[0] + t * dx)) ** 2 + (pts[i][1] - (p0[1] + t * dy)) ** 2;
+        }
+        if (esq > maxLineErrSq) maxLineErrSq = esq;
+      }
+      if (maxLineErrSq <= lineTol * lineTol) {
+        outSegs.push({ type: 'L', p0, p3 });
+        return;
+      }
+
+      const norm = (vx, vy) => {
+        const l = Math.hypot(vx, vy);
+        return l < 1e-6 ? [1, 0] : [vx / l, vy / l];
+      };
+      const kL = Math.min(n, Math.max(1, n > 6 ? 2 : 1));
+      const tHat1 = norm(pts[kL][0] - p0[0], pts[kL][1] - p0[1]);
+      const tHat2 = norm(pts[n - kL][0] - p3[0], pts[n - kL][1] - p3[1]);
+
+      const fitWith = (leftT, rightT, startIdx, endIdx, curDepth) => {
+        const m = endIdx - startIdx;
+        if (m <= 1) {
+          outSegs.push({ type: 'L', p0: pts[startIdx], p3: pts[endIdx] });
+          return;
+        }
+        const a = pts[startIdx], b = pts[endIdx];
+        // 弦长参数化
+        const u = new Float64Array(m + 1);
+        for (let i = 1; i <= m; i++) {
+          u[i] = u[i - 1] + Math.hypot(pts[startIdx + i][0] - pts[startIdx + i - 1][0], pts[startIdx + i][1] - pts[startIdx + i - 1][1]);
+        }
+        const totalL = u[m] || 1;
+        for (let i = 1; i <= m; i++) u[i] /= totalL;
+
+        const evalBez = (c1, c2, t) => {
+          const mt = 1 - t;
+          const b0 = mt * mt * mt, b1 = 3 * mt * mt * t, b2 = 3 * mt * t * t, b3 = t * t * t;
+          return [
+            b0 * a[0] + b1 * c1[0] + b2 * c2[0] + b3 * b[0],
+            b0 * a[1] + b1 * c1[1] + b2 * c2[1] + b3 * b[1]
+          ];
+        };
+
+        const generateBezier = (uArr) => {
+          let c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
+          for (let i = 0; i <= m; i++) {
+            const t = uArr[i], mt = 1 - t;
+            const b0 = mt * mt * mt, b1 = 3 * mt * mt * t, b2 = 3 * mt * t * t, b3 = t * t * t;
+            const a1x = leftT[0] * b1, a1y = leftT[1] * b1;
+            const a2x = rightT[0] * b2, a2y = rightT[1] * b2;
+            c00 += a1x * a1x + a1y * a1y;
+            c01 += a1x * a2x + a1y * a2y;
+            c11 += a2x * a2x + a2y * a2y;
+            const px = pts[startIdx + i][0] - ((b0 + b1) * a[0] + (b2 + b3) * b[0]);
+            const py = pts[startIdx + i][1] - ((b0 + b1) * a[1] + (b2 + b3) * b[1]);
+            x0 += a1x * px + a1y * py;
+            x1 += a2x * px + a2y * py;
+          }
+          const detC = c00 * c11 - c01 * c01;
+          let alphaL = 0, alphaR = 0;
+          if (Math.abs(detC) > 1e-9) {
+            alphaL = (x0 * c11 - x1 * c01) / detC;
+            alphaR = (c00 * x1 - c01 * x0) / detC;
+          }
+          const segDist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          const eps = 1e-6 * segDist;
+          if (alphaL < eps || alphaR < eps || alphaL > segDist * 1.6 || alphaR > segDist * 1.6) {
+            alphaL = alphaR = segDist / 3.0;
+          }
+          return [
+            [a[0] + leftT[0] * alphaL, a[1] + leftT[1] * alphaL],
+            [b[0] + rightT[0] * alphaR, b[1] + rightT[1] * alphaR]
+          ];
+        };
+
+        const computeMaxErr = (c1, c2, uArr) => {
+          let maxDistSq = 0, split = Math.max(1, m >> 1);
+          for (let i = 1; i < m; i++) {
+            const p = evalBez(c1, c2, uArr[i]);
+            const ex = p[0] - pts[startIdx + i][0], ey = p[1] - pts[startIdx + i][1];
+            const dsq = ex * ex + ey * ey;
+            if (dsq >= maxDistSq) { maxDistSq = dsq; split = i; }
+          }
+          return { err: Math.sqrt(maxDistSq), split };
+        };
+
+        let [c1, c2] = generateBezier(u);
+        let { err, split } = computeMaxErr(c1, c2, u);
+        if (err <= tol) {
+          outSegs.push({ type: 'C', p0: a, c1, c2, p3: b });
+          return;
+        }
+
+        // Newton-Raphson 最多 2 轮重参数化收紧误差
+        if (err < tol * 4.5 && curDepth < 10) {
+          for (let iter = 0; iter < 2; iter++) {
+            for (let i = 1; i < m; i++) {
+              const t = u[i], mt = 1 - t;
+              const qx = evalBez(c1, c2, t);
+              const d1x = 3 * mt * mt * (c1[0] - a[0]) + 6 * mt * t * (c2[0] - c1[0]) + 3 * t * t * (b[0] - c2[0]);
+              const d1y = 3 * mt * mt * (c1[1] - a[1]) + 6 * mt * t * (c2[1] - c1[1]) + 3 * t * t * (b[1] - c2[1]);
+              const d2x = 6 * mt * (c2[0] - 2 * c1[0] + a[0]) + 6 * t * (b[0] - 2 * c2[0] + c1[0]);
+              const d2y = 6 * mt * (c2[1] - 2 * c1[1] + a[1]) + 6 * t * (b[1] - 2 * c2[1] + c1[1]);
+              const diffX = qx[0] - pts[startIdx + i][0], diffY = qx[1] - pts[startIdx + i][1];
+              const num = diffX * d1x + diffY * d1y;
+              const den = d1x * d1x + d1y * d1y + diffX * d2x + diffY * d2y;
+              if (Math.abs(den) > 1e-8) {
+                const nt = t - num / den;
+                u[i] = nt < u[i - 1] ? u[i - 1] : (nt > 1 ? 1 : nt);
+              }
+            }
+            [c1, c2] = generateBezier(u);
+            ({ err, split } = computeMaxErr(c1, c2, u));
+            if (err <= tol) {
+              outSegs.push({ type: 'C', p0: a, c1, c2, p3: b });
+              return;
+            }
+          }
+        }
+
+        // 达到递归上限或不可再分，直接输出当前最佳拟合
+        if (curDepth >= 12 || split <= 0 || split >= m) {
+          outSegs.push({ type: 'C', p0: a, c1, c2, p3: b });
+          return;
+        }
+        const sp = startIdx + split;
+        const tMid = norm(pts[sp - 1][0] - pts[sp + 1][0], pts[sp - 1][1] - pts[sp + 1][1]);
+        fitWith(leftT, tMid, startIdx, sp, curDepth + 1);
+        fitWith([-tMid[0], -tMid[1]], rightT, sp, endIdx, curDepth + 1);
+      };
+
+      fitWith(tHat1, tHat2, 0, n, depth);
+    }
+
+    function buildSymmetricCubicArc(rawPts, closed, cornerDeg, tol, sx, sy) {
+      const f = n => Math.round(n * 10) / 10;
+      const smooth = smoothArcSubpixel(rawPts, closed);
+      const scaled = (sx === 1 && sy === 1) ? smooth : smooth.map(p => [p[0] * sx, p[1] * sy]);
+      const scaleTol = Math.max(0.2, tol * Math.max(sx, sy));
+
+      if (scaled.length <= 2) {
+        const s = [f(scaled[0][0]), f(scaled[0][1])];
+        const e = [f(scaled[scaled.length - 1][0]), f(scaled[scaled.length - 1][1])];
+        return {
+          fwd: { start: s, body: `L${e[0]} ${e[1]}`, fullClosed: `M${s[0]} ${s[1]}L${e[0]} ${e[1]}Z` },
+          rev: { start: e, body: `L${s[0]} ${s[1]}`, fullClosed: `M${e[0]} ${e[1]}L${s[0]} ${s[1]}Z` }
+        };
+      }
+
+      const corners = detectChordCorners(smooth, closed, cornerDeg);
+      const segs = [];
+      if (closed) {
+        const n = scaled.length - 1;
+        for (let k = 0; k < corners.length; k++) {
+          const a = corners[k];
+          const b = corners[(k + 1) % corners.length];
+          const span = [];
+          let i = a;
+          while (true) {
+            span.push(scaled[i]);
+            if (i === b && span.length > 1) break;
+            i = (i + 1) % n;
+            if (span.length > n + 1) break;
+          }
+          fitCubicSpan(span, scaleTol, segs);
+        }
+      } else {
+        for (let k = 0; k < corners.length - 1; k++) {
+          const a = corners[k], b = corners[k + 1];
+          if (b <= a) continue;
+          fitCubicSpan(scaled.slice(a, b + 1), scaleTol, segs);
+        }
+      }
+
+      if (segs.length === 0) {
+        const s = [f(scaled[0][0]), f(scaled[0][1])];
+        return {
+          fwd: { start: s, body: '', fullClosed: '' },
+          rev: { start: s, body: '', fullClosed: '' }
+        };
+      }
+
+      // 严格对称格式化：正向与反向共享完全相同的舍入控制点，数学保证 100% 零缝隙
+      const startFwd = [f(segs[0].p0[0]), f(segs[0].p0[1])];
+      let bodyFwd = '';
+      for (let i = 0; i < segs.length; i++) {
+        const sg = segs[i];
+        const x3 = f(sg.p3[0]), y3 = f(sg.p3[1]);
+        if (sg.type === 'L') bodyFwd += `L${x3} ${y3}`;
+        else bodyFwd += `C${f(sg.c1[0])} ${f(sg.c1[1])} ${f(sg.c2[0])} ${f(sg.c2[1])} ${x3} ${y3}`;
+      }
+
+      const lastSeg = segs[segs.length - 1];
+      const startRev = [f(lastSeg.p3[0]), f(lastSeg.p3[1])];
+      let bodyRev = '';
+      for (let i = segs.length - 1; i >= 0; i--) {
+        const sg = segs[i];
+        const x0 = f(sg.p0[0]), y0 = f(sg.p0[1]);
+        if (sg.type === 'L') bodyRev += `L${x0} ${y0}`;
+        else bodyRev += `C${f(sg.c2[0])} ${f(sg.c2[1])} ${f(sg.c1[0])} ${f(sg.c1[1])} ${x0} ${y0}`;
+      }
+
+      return {
+        fwd: { start: startFwd, body: bodyFwd, fullClosed: `M${startFwd[0]} ${startFwd[1]}${bodyFwd}Z` },
+        rev: { start: startRev, body: bodyRev, fullClosed: `M${startRev[0]} ${startRev[1]}${bodyRev}Z` }
+      };
+    }
+
     function buildBezier(pts, closed, cornerCos) {
       const f = n => Math.round(n * 10) / 10;
       if (pts.length <= 2) {
@@ -3615,6 +3991,7 @@
       }
 
       const cornerCos = Math.cos((cornerDeg * Math.PI) / 180);
+      const useCubic = opts.curveMode !== 'quad';
       for (let aIdx = 0; aIdx < arcs.length; aIdx++) {
         const arc = arcs[aIdx];
         let localTol = tol;
@@ -3630,10 +4007,16 @@
           const tB = zB >= 0 ? zoneTols[zB] : tA;
           localTol = tA < tB ? tA : tB;
         }
-        const simp = simplifyPolyline(arc.pts, localTol, arc.closed);
-        const scaled = (sx === 1 && sy === 1) ? simp : simp.map(pt => [pt[0] * sx, pt[1] * sy]);
-        arc.fwd = buildBezier(scaled, arc.closed, cornerCos);
-        arc.rev = buildBezier([...scaled].reverse(), arc.closed, cornerCos);
+        if (useCubic) {
+          const pair = buildSymmetricCubicArc(arc.pts, arc.closed, cornerDeg, localTol, sx, sy);
+          arc.fwd = pair.fwd;
+          arc.rev = pair.rev;
+        } else {
+          const simp = simplifyPolyline(arc.pts, localTol, arc.closed);
+          const scaled = (sx === 1 && sy === 1) ? simp : simp.map(pt => [pt[0] * sx, pt[1] * sy]);
+          arc.fwd = buildBezier(scaled, arc.closed, cornerCos);
+          arc.rev = buildBezier([...scaled].reverse(), arc.closed, cornerCos);
+        }
       }
 
       const colorPaths = Array.from({ length: palette.length }, () => []);
@@ -3856,31 +4239,47 @@
       }
 
       if (sharpenAmt > 0) {
-        tmp.set(buf);
-        const k = sharpenAmt * 1.3;
+        // 无光晕形态学冲击滤波 (Shock Filter)：拉普拉斯符号引导向局部极值收紧，绝不产生黑白 Halo 过冲
+        const shockPasses = sharpenAmt > 0.55 ? 2 : 1;
+        const alpha = Math.min(0.75, sharpenAmt * 0.78);
         const rowStride = w * 4;
-        for (let y = 1; y < h - 1; y++) {
-          const rOff = y * rowStride;
-          for (let x = 1; x < w - 1; x++) {
-            const idx = rOff + x * 4;
-            if (buf[idx + 3] < 128) continue;
-            const iU = idx - rowStride, iD = idx + rowStride, iL = idx - 4, iR = idx + 4;
-            const okU = buf[iU + 3] >= 128, okD = buf[iD + 3] >= 128, okL = buf[iL + 3] >= 128, okR = buf[iR + 3] >= 128;
-            const wSum = 2 + (okU ? 1 : 0) + (okD ? 1 : 0) + (okL ? 1 : 0) + (okR ? 1 : 0);
-            const invW = 1 / wSum;
-            for (let c = 0; c < 3; c++) {
-              const v = buf[idx + c];
-              let sum = v * 2;
-              if (okU) sum += buf[iU + c];
-              if (okD) sum += buf[iD + c];
-              if (okL) sum += buf[iL + c];
-              if (okR) sum += buf[iR + c];
-              tmp[idx + c] = v + (v - sum * invW) * k;
+        for (let sp = 0; sp < shockPasses; sp++) {
+          tmp.set(buf);
+          for (let y = 1; y < h - 1; y++) {
+            const rOff = y * rowStride;
+            for (let x = 1; x < w - 1; x++) {
+              const idx = rOff + x * 4;
+              if (buf[idx + 3] < 128) continue;
+              const lC = 0.299 * buf[idx] + 0.587 * buf[idx + 1] + 0.114 * buf[idx + 2];
+              const iU = idx - rowStride, iD = idx + rowStride, iL = idx - 4, iR = idx + 4;
+              let sumL = 0, cntL = 0;
+              if (buf[iU + 3] >= 128) { sumL += 0.299 * buf[iU] + 0.587 * buf[iU + 1] + 0.114 * buf[iU + 2]; cntL++; }
+              if (buf[iD + 3] >= 128) { sumL += 0.299 * buf[iD] + 0.587 * buf[iD + 1] + 0.114 * buf[iD + 2]; cntL++; }
+              if (buf[iL + 3] >= 128) { sumL += 0.299 * buf[iL] + 0.587 * buf[iL + 1] + 0.114 * buf[iL + 2]; cntL++; }
+              if (buf[iR + 3] >= 128) { sumL += 0.299 * buf[iR] + 0.587 * buf[iR + 1] + 0.114 * buf[iR + 2]; cntL++; }
+              if (cntL === 0) continue;
+              const lap = sumL / cntL - lC;
+              if (lap > -1.5 && lap < 1.5) continue;
+
+              // 拉普拉斯 < 0（亮侧斜坡）向 3×3 局部亮极值靠拢；> 0（暗侧斜坡）向暗极值靠拢
+              const pickMax = lap < 0;
+              let bestIdx = idx, bestLum = lC;
+              const checkNbr = ni => {
+                if (buf[ni + 3] < 128) return;
+                const nl = 0.299 * buf[ni] + 0.587 * buf[ni + 1] + 0.114 * buf[ni + 2];
+                if (pickMax ? nl > bestLum : nl < bestLum) { bestLum = nl; bestIdx = ni; }
+              };
+              checkNbr(iU); checkNbr(iD); checkNbr(iL); checkNbr(iR);
+              checkNbr(iU - 4); checkNbr(iU + 4); checkNbr(iD - 4); checkNbr(iD + 4);
+              if (bestIdx === idx) continue;
+              const strength = Math.min(1, (Math.abs(lap) - 1.5) / 14) * alpha;
+              tmp[idx]     = buf[idx]     + (buf[bestIdx]     - buf[idx])     * strength;
+              tmp[idx + 1] = buf[idx + 1] + (buf[bestIdx + 1] - buf[idx + 1]) * strength;
+              tmp[idx + 2] = buf[idx + 2] + (buf[bestIdx + 2] - buf[idx + 2]) * strength;
             }
-            tmp[idx + 3] = buf[idx + 3];
           }
+          const swap = buf; buf = tmp; tmp = swap;
         }
-        const swap = buf; buf = tmp; tmp = swap;
       }
 
       if (contrastAmt !== 0 || satAmt !== 0) {
@@ -3918,29 +4317,50 @@
       const labels = q.labels;
 
       if (fringeOn && fringeIter > 0 && palette.length >= 3) {
+        // 全向 8 邻域 + 2px 跨步抗锯齿净边（在 OKLab 空间按相对垂直误差判定，补齐 45° 斜线与双像素软边）
         const nextLabels = new Int32Array(labels);
+        const trySnap = (c, a, b) => {
+          if (a < 0 || b < 0 || a === b || a === c || b === c) return -1;
+          const pC = palette[c], pA = palette[a], pB = palette[b];
+          const abL = pB.lab[0] - pA.lab[0], abA = pB.lab[1] - pA.lab[1], abB = pB.lab[2] - pA.lab[2];
+          const lenSq = abL * abL + abA * abA + abB * abB;
+          if (lenSq < 36) return -1; // OKLab×100 距离小于 6 的柔和渐变不误伤
+          const t = ((pC.lab[0] - pA.lab[0]) * abL + (pC.lab[1] - pA.lab[1]) * abA + (pC.lab[2] - pA.lab[2]) * abB) / lenSq;
+          if (t <= 0.10 || t >= 0.90) return -1;
+          const eL = pC.lab[0] - (pA.lab[0] + t * abL);
+          const eA = pC.lab[1] - (pA.lab[1] + t * abA);
+          const eB = pC.lab[2] - (pA.lab[2] + t * abB);
+          const errSq = eL * eL + eA * eA + eB * eB;
+          if (errSq < lenSq * 0.085) return t < 0.5 ? a : b;
+          return -1;
+        };
+
         for (let it = 0; it < fringeIter; it++) {
+          nextLabels.set(labels);
           for (let y = 1; y < h - 1; y++) {
+            const row = y * w;
+            const has2Y = y >= 2 && y < h - 2;
             for (let x = 1; x < w - 1; x++) {
-              const i = y * w + x, c = labels[i];
+              const i = row + x, c = labels[i];
               if (c < 0) continue;
-              const pC = palette[c];
-              if (protectLines && pC.lab[0] < 28) continue;
-              const pairs = [[labels[i - w], labels[i + w]], [labels[i - 1], labels[i + 1]]];
-              for (const [a, b] of pairs) {
-                if (a >= 0 && b >= 0 && a !== b && a !== c && b !== c) {
-                  const pA = palette[a], pB = palette[b];
-                  const abR = pB.r - pA.r, abG = pB.g - pA.g, abB = pB.b - pA.b;
-                  const lenSq = abR * abR + abG * abG + abB * abB;
-                  if (lenSq > 600) {
-                    const t = ((pC.r - pA.r) * abR + (pC.g - pA.g) * abG + (pC.b - pA.b) * abB) / lenSq;
-                    if (t > 0.12 && t < 0.88) {
-                      const errSq = (pC.r - (pA.r + t * abR)) ** 2 + (pC.g - (pA.g + t * abG)) ** 2 + (pC.b - (pA.b + t * abB)) ** 2;
-                      if (errSq < 1200) { nextLabels[i] = t < 0.5 ? a : b; break; }
-                    }
-                  }
-                }
+              if (protectLines && palette[c].lab[0] < 37) continue;
+
+              // 4 方向 1px 探测：水平、垂直、45° 主/副对角线
+              let hit = trySnap(c, labels[i - 1], labels[i + 1]);
+              if (hit < 0) hit = trySnap(c, labels[i - w], labels[i + w]);
+              if (hit < 0) hit = trySnap(c, labels[i - w - 1], labels[i + w + 1]);
+              if (hit < 0) hit = trySnap(c, labels[i - w + 1], labels[i + w - 1]);
+
+              // 2px 跨步探测：处理 2px 宽软抗锯齿带 / JPEG 振铃
+              if (hit < 0 && x >= 2 && x < w - 2) {
+                hit = trySnap(c, labels[i - 1], labels[i + 2]);
+                if (hit < 0) hit = trySnap(c, labels[i - 2], labels[i + 1]);
               }
+              if (hit < 0 && has2Y) {
+                hit = trySnap(c, labels[i - w], labels[i + w * 2]);
+                if (hit < 0) hit = trySnap(c, labels[i - w * 2], labels[i + w]);
+              }
+              if (hit >= 0) nextLabels[i] = hit;
             }
           }
           labels.set(nextLabels);
@@ -3950,7 +4370,7 @@
       const baseArea = 22 * speckleScale;
       const resRatio = Math.max(w, h) / 1200;
       const minAreaPx = Math.max(2, Math.round(baseArea * resRatio * resRatio));
-      const removedSpeckles = removeSmallIslands(labels, w, h, minAreaPx);
+      const removedSpeckles = removeSmallIslands(labels, w, h, minAreaPx, palette);
 
       let prunedColorsCount = 0;
       if (deltaEThresh > 0 && palette.length > 2) {
@@ -4051,7 +4471,7 @@
       return { palette: newPal, mergedCount };
     }
 
-    function removeSmallIslands(labels, w, h, minAreaPx) {
+    function removeSmallIslands(labels, w, h, minAreaPx, palette = null) {
       const total = w * h;
       let totalOpaque = 0;
       for (let i = 0; i < total; i++) if (labels[i] >= 0) totalOpaque++;
@@ -4089,9 +4509,21 @@
             if (cy < h - 1) { const ni = curr + w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else recordNbr(nc); }
           }
           if (tail < minAreaPx && tail < totalOpaque && nKeys.length > 0) {
-            let bestN = nKeys[0], bestB = nCnts[0];
-            for (let m = 1; m < nKeys.length; m++) {
-              if (nCnts[m] > bestB) { bestB = nCnts[m]; bestN = nKeys[m]; }
+            // 色差亲和度 + 护线小岛吞并：防止浅色杂点被黑线吞噬形成毛刺黑瘤
+            let bestN = nKeys[0], bestScore = -1;
+            const cPal = (palette && palette[col]) ? palette[col] : null;
+            for (let m = 0; m < nKeys.length; m++) {
+              const nc = nKeys[m];
+              let score = nCnts[m];
+              if (cPal && nc >= 0 && palette[nc]) {
+                const nPal = palette[nc];
+                const dOk = Math.sqrt(labDistSq(cPal.lab, nPal.lab));
+                score = nCnts[m] / (1 + dOk * 0.10);
+                if (cPal.lab[0] > 55 && nPal.lab[0] < 37) score *= 0.35;
+              } else if (cPal && nc < 0) {
+                score = nCnts[m] * 0.4;
+              }
+              if (score > bestScore) { bestScore = score; bestN = nc; }
             }
             for (let k = 0; k < tail; k++) labels[queue[k]] = bestN;
             if (bestN < 0) totalOpaque -= tail;
@@ -4540,7 +4972,16 @@
 
       const parent = new Int32Array(nReg);
       const compArea = new Int32Array(nReg);
-      for (let i = 0; i < nReg; i++) { parent[i] = i; compArea[i] = regs[i].area; }
+      const compLabL = new Float32Array(nReg);
+      const compLabA = new Float32Array(nReg);
+      const compLabB = new Float32Array(nReg);
+      for (let i = 0; i < nReg; i++) {
+        parent[i] = i;
+        compArea[i] = regs[i].area;
+        compLabL[i] = regs[i].lab[0];
+        compLabA[i] = regs[i].lab[1];
+        compLabB[i] = regs[i].lab[2];
+      }
       const find = x => {
         while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
         return x;
@@ -4548,6 +4989,7 @@
 
       const orderByArea = rState.baseRegionsOrderByArea || Array.from({ length: nReg }, (_, i) => i).sort((a, b) => regs[a].area - regs[b].area);
 
+      // 动态 RAG 合并：每次吸收实时更新宿主加权 OKLab 质心与面积，避免连续碎块次优归属
       for (let pass = 0; pass < 2; pass++) {
         for (let idx = 0; idx < nReg; idx++) {
           const rid = orderByArea[idx];
@@ -4556,7 +4998,7 @@
           const zp = zParams[r2z[rid]];
           if (zp.s <= 0) continue;
 
-          const isDarkLine = protectLines && r.lab[0] < 27 && zp.s < 0.88;
+          const isDarkLine = protectLines && compLabL[rid] < 36 && zp.s < 0.88;
           const area = compArea[rid];
           let shouldAbsorb = !isDarkLine && area < zp.minAreaPx;
 
@@ -4567,11 +5009,17 @@
           if (!shouldAbsorb || r.adj.size === 0) continue;
 
           let bestNbr = -1, bestScore = -1;
+          const aggBorder = new Map();
           for (const [nbId, borderLen] of r.adj.entries()) {
             const nbRoot = find(nbId);
             if (nbRoot === rid) continue;
-            const nb = regs[nbRoot];
-            const dLab = Math.sqrt(labDistSq(r.lab, nb.lab));
+            aggBorder.set(nbRoot, (aggBorder.get(nbRoot) || 0) + borderLen);
+          }
+          for (const [nbRoot, borderLen] of aggBorder.entries()) {
+            const dL = compLabL[rid] - compLabL[nbRoot];
+            const dA = compLabA[rid] - compLabA[nbRoot];
+            const dB = compLabB[rid] - compLabB[nbRoot];
+            const dLab = Math.sqrt(dL * dL + dA * dA + dB * dB);
             const crossPenalty = (zParams[r2z[nbRoot]].s === 0 && zp.s > 0.2) ? 0.35 : 1.0;
             const sizeBonus = compArea[nbRoot] >= area ? 1.25 : 0.65;
             const score = (borderLen * sizeBonus * crossPenalty) / (1 + dLab * 0.14);
@@ -4579,8 +5027,12 @@
           }
 
           if (bestNbr !== -1) {
+            const w1 = compArea[bestNbr], w2 = compArea[rid], wt = w1 + w2;
+            compLabL[bestNbr] = (compLabL[bestNbr] * w1 + compLabL[rid] * w2) / wt;
+            compLabA[bestNbr] = (compLabA[bestNbr] * w1 + compLabA[rid] * w2) / wt;
+            compLabB[bestNbr] = (compLabB[bestNbr] * w1 + compLabB[rid] * w2) / wt;
             parent[rid] = bestNbr;
-            compArea[bestNbr] += compArea[rid];
+            compArea[bestNbr] = wt;
           }
         }
       }
@@ -4693,10 +5145,34 @@
       const finalLabels = new Int32Array(w * h).fill(-1);
       const brm = rState.baseRegionMap;
       let totalOpaque = 0;
+
+      // 应用区域精修手动合色持久化规则（防止拖动区域拉条后手动合并丢失）
+      const hexToIdx = new Map();
+      finalPalette.forEach((p, i) => hexToIdx.set(p.origHex, i));
+      const mergeMap = new Int32Array(finalPalette.length).map((_, i) => i);
+      if (rState.manualMerges && rState.manualMerges.size > 0) {
+        const resolveHex = h => {
+          let cur = h;
+          for (let guard = 0; guard < 16 && rState.manualMerges.has(cur); guard++) {
+            const nxt = rState.manualMerges.get(cur);
+            if (nxt === cur) break;
+            cur = nxt;
+          }
+          return cur;
+        };
+        finalPalette.forEach((p, idx) => {
+          const targetHex = resolveHex(p.origHex);
+          if (targetHex !== p.origHex && hexToIdx.has(targetHex)) {
+            mergeMap[idx] = hexToIdx.get(targetHex);
+          }
+        });
+      }
+
       for (let i = 0; i < brm.length; i++) {
         const br = brm[i];
         if (br < 0) continue;
-        const fc = rootToFinalColor[find(br)];
+        const rawFc = rootToFinalColor[find(br)];
+        const fc = rawFc >= 0 ? mergeMap[rawFc] : -1;
         finalLabels[i] = fc;
         if (fc >= 0) { finalPalette[fc].count++; totalOpaque++; }
       }
@@ -4778,6 +5254,7 @@
         rState.baseRegions = master.baseRegions;
         rState.baseRegionsOrderByArea = Int32Array.from({ length: rState.baseRegions.length }, (_, i) => i).sort((a, b) => rState.baseRegions[a].area - rState.baseRegions[b].area);
         rState.manualOverrides.clear();
+      rState.manualMerges.clear();
 
         renderLabelsToCanvas($('canvasRegBase'), rState.baseColorMap, rState.basePalette, w, h);
 
@@ -4872,28 +5349,48 @@
     function autoTuneZones() {
       const rState = state.r;
       if (!rState.zones.length) return;
-      const zScores = rState.zones.map((z, zi) => {
-        let totalArea = 0, darkLineArea = 0;
+      // 计算全局主背景色（面积最大颜色），用于色差显著性打分
+      const bgPal = rState.basePalette.reduce((best, p) => (!best || p.count > best.count ? p : best), null);
+      const bgLab = bgPal ? bgPal.lab : [95, 0, 0];
+
+      const zStats = rState.zones.map((z, zi) => {
+        let totalArea = 0, darkLineArea = 0, regionCount = 0, contrastSum = 0;
         for (let i = 0; i < rState.baseRegions.length; i++) {
           if (rState.regionToZoneId[i] !== zi) continue;
           const r = rState.baseRegions[i];
           totalArea += r.area;
-          if (r.lab[0] < 28) darkLineArea += r.area;
+          regionCount++;
+          contrastSum += Math.sqrt(labDistSq(r.lab, bgLab)) * r.area;
+          if (r.lab[0] < 37) darkLineArea += r.area;
         }
+        const safeArea = Math.max(1, totalArea);
+        const detailDensity = regionCount / Math.sqrt(safeArea);
+        const colorContrast = (contrastSum / safeArea) / 60;
+        const lineDensity = darkLineArea / safeArea;
         const distCenter = Math.hypot(z.badgeX - 0.5, z.badgeY - 0.5);
-        const lineDensity = darkLineArea / Math.max(1, totalArea);
-        const focalScore = (1 - Math.min(1, distCenter * 1.45)) * 0.65 + Math.min(1, lineDensity * 4.5) * 0.35;
+        const centerBias = Math.exp(-(distCenter * distCenter) / 0.28);
+        return { z, detailDensity, colorContrast, lineDensity, centerBias };
+      });
+
+      const maxDetail = Math.max(0.01, ...zStats.map(x => x.detailDensity));
+      const zScores = zStats.map(({ z, detailDensity, colorContrast, lineDensity, centerBias }) => {
+        // 多信号视觉显著性：细节密度 + 相对背景色差 + 暗线密度 + 温和居中先验
+        const focalScore =
+          (detailDensity / maxDetail) * 0.36 +
+          Math.min(1, colorContrast) * 0.22 +
+          Math.min(1, lineDensity * 4.2) * 0.14 +
+          centerBias * 0.28;
         return { z, focalScore };
       });
 
       zScores.forEach(({ z, focalScore }) => {
-        if (focalScore > 0.58) z.strength = 0;
-        else if (focalScore > 0.42) z.strength = 28;
-        else if (focalScore > 0.28) z.strength = 68;
+        if (focalScore > 0.56) z.strength = 0;
+        else if (focalScore > 0.40) z.strength = 26;
+        else if (focalScore > 0.26) z.strength = 66;
         else z.strength = 92;
       });
 
-      showToast('已智能分配：核心主体 0% 极致保真，背景边缘 68%~92% 强力除杂！', 'success');
+      showToast('已按视觉显著性智能分配：主体/细节 0% 保真，背景 66%~92% 除杂！', 'success');
       runRegionalRefinement(true);
     }
 
@@ -5850,6 +6347,7 @@
       state.r.finalLabels = null;
       state.r.finalPalette = [];
       state.r.manualOverrides.clear();
+      state.r.manualMerges.clear();
       state.r.refinedSvgString = '';
       state.r.refinedSvgBytes = 0;
       state.r.refinedPathCount = 0;
@@ -6257,9 +6755,10 @@
 
     $('btnRegPalReset').addEventListener('click', () => {
       state.r.manualOverrides.clear();
+      state.r.manualMerges.clear();
       state.r.selectedColorIndices.clear();
       runRegionalRefinement(true);
-      showToast('已重置区域精修的手动改色');
+      showToast('已重置区域精修的手动改色与合并');
     });
     $('btnSelectAllReg').addEventListener('click', () => {
       const r = state.r;
@@ -6299,6 +6798,13 @@
           return r.finalPalette[b].count - r.finalPalette[a].count;
         });
         const target = arr[0], dropSet = new Set(arr.slice(1));
+        const targetOrigHex = r.finalPalette[target].origHex;
+        arr.slice(1).forEach(idx => {
+          const srcOrigHex = r.finalPalette[idx].origHex;
+          if (srcOrigHex && targetOrigHex && srcOrigHex !== targetOrigHex) {
+            r.manualMerges.set(srcOrigHex, targetOrigHex);
+          }
+        });
         for (let i = 0; i < r.finalLabels.length; i++) if (dropSet.has(r.finalLabels[i])) r.finalLabels[i] = target;
         arr.slice(1).forEach(idx => {
           r.finalPalette[target].count += r.finalPalette[idx].count;
