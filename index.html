@@ -5108,17 +5108,25 @@
           }
           for (const a of active) if (a.alive) globalPaletteItems.push(a);
         } else {
-          for (const e of entries) globalPaletteItems.push(e);
+          for (const e of entries) globalPaletteItems.push({ ...e, isProtected: true });
         }
       });
 
       const finalPalette = [];
       const rootToFinalColor = new Int32Array(nReg).fill(-1);
-      const unifyThreshSq = unifyCross ? (3.5 * 3.5) : 0.5;
+      // OKLab×100 空间标定跨区统一阈值：1.6（近似旧 CIE76 2.5~3.5），且 0% 保护区绝不被有损合并
+      const activeUnifySq = unifyCross ? (1.6 * 1.6) : 0.01;
+      const exactMatchSq = 0.01;
 
-      globalPaletteItems.sort((a, b) => b.area - a.area);
+      // 优先放置 0% 保护区色项，避免精修区反向污染原味区色值
+      globalPaletteItems.sort((a, b) => {
+        const pa = a.isProtected ? 0 : 1, pb = b.isProtected ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return b.area - a.area;
+      });
       for (const item of globalPaletteItems) {
-        let matchedIdx = -1, bestD = unifyThreshSq;
+        let matchedIdx = -1;
+        let bestD = item.isProtected ? exactMatchSq : activeUnifySq;
         for (let k = 0; k < finalPalette.length; k++) {
           const d = labDistSq(item.lab, finalPalette[k].lab);
           if (d < bestD) { bestD = d; matchedIdx = k; }
@@ -5179,6 +5187,31 @@
       const denom = Math.max(1, totalOpaque);
       for (const p of finalPalette) p.percent = (p.count / denom) * 100;
 
+      // 按最终色值（含 manualMerges 与跨区统一）精确统计各区连通色块路径数与色数
+      const regFinalColor = new Int32Array(nReg);
+      const finalParent = new Int32Array(nReg);
+      for (let i = 0; i < nReg; i++) {
+        const rawFc = rootToFinalColor[find(i)];
+        regFinalColor[i] = rawFc >= 0 ? mergeMap[rawFc] : -1;
+        finalParent[i] = i;
+      }
+      const fFind = x => {
+        while (finalParent[x] !== x) { finalParent[x] = finalParent[finalParent[x]]; x = finalParent[x]; }
+        return x;
+      };
+      for (let i = 0; i < nReg; i++) {
+        const fc = regFinalColor[i];
+        if (fc < 0) continue;
+        const ri = fFind(i);
+        for (const nbId of regs[i].adj.keys()) {
+          if (nbId <= i) continue;
+          if (regFinalColor[nbId] === fc && r2z[nbId] === r2z[i]) {
+            const rn = fFind(nbId);
+            if (rn !== ri) finalParent[rn] = ri;
+          }
+        }
+      }
+
       const zOrigPaths = new Int32Array(rState.zones.length);
       const zCurPaths = new Int32Array(rState.zones.length);
       const zOrigCols = rState.zones.map(() => new Set());
@@ -5187,10 +5220,9 @@
         const zi = r2z[i];
         zOrigPaths[zi]++;
         zOrigCols[zi].add(regs[i].colorIdx);
-        const root = find(i);
-        const fc = rootToFinalColor[root];
+        const fc = regFinalColor[i];
         if (fc >= 0) zCurCols[zi].add(fc);
-        if (root === i) zCurPaths[zi]++;
+        if (fFind(i) === i) zCurPaths[zi]++;
       }
       rState.zones.forEach((z, zi) => {
         z.stats = {
@@ -6591,7 +6623,12 @@
 
     $('btnAllZero').addEventListener('click', () => {
       state.r.zones.forEach(z => z.strength = 0);
-      showToast('全区拉条已归零，还原 100% 原始底稿');
+      const hadManual = state.r.manualOverrides.size > 0 || state.r.manualMerges.size > 0;
+      if (hadManual) {
+        state.r.manualOverrides.clear();
+        state.r.manualMerges.clear();
+      }
+      showToast(hadManual ? '全区归零并清除手动改色/合色，还原 100% 原始底稿' : '全区拉条已归零，还原 100% 原始底稿');
       runRegionalRefinement(true);
     });
     $('btnAutoTune').addEventListener('click', autoTuneZones);
@@ -7248,6 +7285,13 @@
     function renderPsPresetButtons() {
       const grid = $('psPresetGrid');
       if (!grid) return;
+      const existing = grid.querySelectorAll('.ps-preset-btn[data-ps-preset]');
+      if (existing.length === PS_PRESETS.length) {
+        existing.forEach(btn => {
+          btn.classList.toggle('active', state.ps.draft.preset === btn.dataset.psPreset);
+        });
+        return;
+      }
       grid.innerHTML = PS_PRESETS.map(p => `
         <button type="button" class="ps-preset-btn ${state.ps.draft.preset === p.id ? 'active' : ''}" data-ps-preset="${p.id}">
           <span class="ps-preset-name">${p.name}</span>
@@ -7520,6 +7564,7 @@
       let moving = false;
       const setSplit = clientX => {
         const r = $('psTransform').getBoundingClientRect();
+        if (!r.width) return;
         state.ps.split = Math.min(0.99, Math.max(0.01, (clientX - r.left) / r.width));
         updatePsSplitUI();
       };
@@ -7677,7 +7722,11 @@
       head.addEventListener('click', () => head.parentElement.classList.toggle('open'));
     });
     syncWorkflowUI();
-    window.addEventListener('resize', () => { syncAllIndicators(); if (state.sourceImg) fitToViewport(false); });
+    window.addEventListener('resize', () => {
+      syncAllIndicators();
+      if ($('psModal')?.classList.contains('open')) psFitView();
+      if (state.sourceImg) fitToViewport(false);
+    });
     renderPresets();
     applyPreset('high_fidelity_64', true);
     requestAnimationFrame(syncAllIndicators);
