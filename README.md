@@ -1,42 +1,50 @@
-# 流光矢绘 · Lumina SVG Studio
+# Lumina SVG 工坊 Pro (Lumina SVG Studio Pro)
 
-> **流光矢绘 (Lumina SVG Studio)** — 零依赖纯前端图像净化与零缝隙矢量化工具，专为多材料 FDM 3D 打印叠色切片软件（Lumina Studio 2 / Lumina-Layers）打造。  
-> **Zero-Dependency, Zero-Gap Bitmap-to-SVG Purifier & Vectorizer** built for multi-material FDM 3D printing color-layering workflows.
+> 零依赖纯前端双擎位图转 SVG 净化与精修工具 — **全局智绘 × 区域精修 (RAG) × 前置 PS 位图修图**，专为多材料 3D 打印叠色切片打造。
+>
+> Zero-dependency, offline-ready, dual-engine bitmap-to-SVG studio featuring PS pre-retouching, CIELAB quantization, zero-gap shared-arc vectorization, and RAG regional refinement.
 
----
+## 核心特性
 
-## ✨ 核心特性 | Key Features
+- **100% 零依赖 · 离线可用**：单文件 HTML/CSS/JS（无外部字体、CDN 或后端依赖），双击 `index.html` 即可运行，数据全程留在本地浏览器。
+- **4 步逐步解锁向导流**：导入图片 → 前置 PS 位图修图（可选） → 矢量处理与精修 → 导出 SVG / PNG。
+- **前置 PS 位图修图工坊**：内置 10 套场景预设与 LUT 高速预处理引擎（保边表面模糊、暗部提亮与 S 曲线对比、四方向双侧法向谷值轮廓加深与亮线/白边加固），支持原分辨率导出修图 PNG。
+- **双引擎矢量化架构**：
+  - **Engine A · 全局智绘**：内置 12 套场景预设（含向导/专业双视图）与 AI 修图提示词，支持保边去噪、清晰锐化、32768 桶 CIELAB K-Means++ 量化、护线去杂边、0.4mm 微小杂点过滤、ΔE 相近色合并、色板历史撤销/重做与零缝隙共享弧段矢量化。
+  - **Engine B · 区域精修（RAG）**：先构建高保真矢量拓扑底稿，支持网格切块（1×1 ~ 12×12 等比或非对称）、智能大区聚类与手动画框重点区，每个区域独立调节 0~100% 除杂合色拉条，实现主体保真、背景去噪，并支持防接缝描边与跨区颜色统一。
+- **高效交互与对比**：5 种画布视图（对比滑块 / 最终 SVG / 清洗或底稿 / 原图 / 线框）、禅意全屏、按住空格看原图、剪贴板粘贴、全窗口拖拽导入、吸管定位与多色合并、快捷键操作与内置程序化测试样图。
 
-- **纯前端离线运行 (Zero-Dependency Single-File App)**  
-  无需 Node.js、无需构建工具、无需后端或外部 CDN，直接用浏览器双击打开 `lumina_svg_3.html` 即可离线使用。
-- **三阶段增量处理管线 (3-Stage Incremental Pipeline)**
-  1. **预处理 (Preprocessing)**：保留透明通道的 $3 \times 3$ 双边保边滤波、边缘锐化、对比度与饱和度调节。
-  2. **量化去杂 (Quantization & Denoising)**：5-bit 直方图加速的 CIELAB 加权 K-Means++ 聚类、护线去杂边、极少杂色自动忽略与多遍 BFS 杂点吞并。
-  3. **零缝隙矢量化 (Zero-Gap Vectorization)**：基于共享弧段拓扑（Shared-Arc Topology）的像素网格边界提取、尖角保护二次贝塞尔拟合，输出相邻色块 100% 零白缝的 1:1 像素尺寸 SVG。
-- **双模式工作台 (Dual-Mode Studio UI)**  
-  - **小白引导模式**：内置 12 套场景预设（高保真、二次元、扁平插画等），3 步快速出图，附带中英双语 AI 前置修图提示词。  
-  - **高级调参模式**：15 项精细参数实时微调，支持悬停说明书、画布缩放平移、智能色板合并/改色/剔除与 25 步撤销重做。
-- **透明通道全流程隔离 (Full Alpha Isolation)**  
-  透明区域不参与滤波与聚类，天然输出透明背景 SVG，避免边缘黑边或灰边污染。
+## 快速开始
 
----
+1. 直接用浏览器打开 [`index.html`](./index.html)（或部署至 GitHub Pages 在线访问）。
+2. 拖入 / 粘贴图片，或点击顶栏 **「✨ 测试样图」** 立即体验。
+3. 按左侧 4 步向导完成可选 PS 修图与矢量化，最后一键导出零缝隙 SVG、净化 PNG 或复制 SVG 源码。
 
-## 🚀 快速开始 | Quick Start
+## 快捷键
 
-1. 下载或克隆本仓库：
-   ```bash
-   git clone https://github.com/tjh01a/Liuguang-Lumina-SVG.git
-   ```
-2. 直接双击打开 [`lumina_svg_3.html`](lumina_svg_3.html)（支持 Chrome 90+、Edge 90+、Firefox 90+、Safari 15+）。
-3. 拖入、粘贴（`Ctrl+V`）或点击上传 JPG / PNG / WEBP 图片，选择预设或微调参数，即可一键导出 1:1 零缝隙 SVG 或 PNG。
-
----
-
-## 📁 文件说明 | Repository Structure
-
-| 文件 | 说明 |
+| 快捷键 | 功能 |
 | :--- | :--- |
-| `lumina_svg_3.html` | 主程序单文件源码（完整 HTML / CSS 设计系统 / ES2020 图像处理与矢量化引擎） |
-| `index.html` | 静态托管入口跳转页（适配 GitHub Pages 直接访问） |
-| `lumina_svg.md` | 项目技术架构与工程交接文档（状态机、增量流水线、算法防坑说明与二次开发指南） |
-| `README.md` | 项目中英文介绍文档 |
+| `Ctrl / ⌘ + V` | 粘贴剪贴板图片 |
+| `1 ~ 5` | 切换 5 种画布视图 |
+| `Space`（按住） | 临时查看原图 |
+| `F` | 禅意全屏画布 |
+| `0` | 适应画布窗口 |
+| `Ctrl / ⌘ + Z` / `Ctrl / ⌘ + Shift + Z` | 全局色板撤销 / 重做 |
+| `H` | 显示 / 隐藏区域精修分区线与标签 |
+| `↑ / ↓` | 选中区域拉条微调 ±1% |
+| `Shift` / `Esc` | 区域多选 / 退出框选模式 |
+| 双击对比手柄 | 对比滑块居中 |
+| `?` | 打开快捷键面板 |
+
+## 项目结构
+
+```text
+.
+├── index.html   # 单文件完整应用（Lumina SVG 工坊 Pro）
+├── README.md    # 项目说明文档
+└── .gitignore   # Git 忽略规则
+```
+
+## 浏览器兼容性
+
+支持所有现代桌面浏览器（Chrome / Edge / Firefox / Safari）。建议在较新版本 Chrome 或 Edge 上获得最佳大图矢量化性能。
