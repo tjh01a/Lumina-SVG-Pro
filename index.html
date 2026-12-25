@@ -3342,6 +3342,13 @@
             if (rawM[i + w] >= 18) cnt++;
             if (rawM[i + w + 1] >= 18) cnt++;
             if (cnt >= 2) filtered[i] = v;
+            else if (cnt === 1 && v >= 90) {
+              // 保留断口两侧的强线条端点（相隔 2px 处仍有强线），避免“去散点”误吞断线端点
+              const hasBridge =
+                (x >= 2 && x < w - 2 && ((rawM[i - 2] >= 40 && rawM[i + 1] >= 40) || (rawM[i - 1] >= 40 && rawM[i + 2] >= 40))) ||
+                (y >= 2 && y < h - 2 && ((rawM[i - w * 2] >= 40 && rawM[i + w] >= 40) || (rawM[i - w] >= 40 && rawM[i + w * 2] >= 40)));
+              if (hasBridge) filtered[i] = v;
+            }
           }
         }
         // 轻度 3x3 羽化并取 min(raw, blurred*1.15)，让线条内部顺滑但绝不向外污染底色
@@ -3392,12 +3399,13 @@
         const d2 = Math.max(d1 + 1, Math.round(3.1 * resScale));
         const pad = d2 + 1;
 
-        // ===== 主轮廓加深：四方向双侧法向谷值检测（仅命中真正细/中深色线条，绝不弄脏发丝与渐变阴影） =====
+        // ===== 主轮廓加深：双侧法向谷值 + 单侧强边界轮廓 + 高强度受控 1px 加粗防断 =====
         if (edge > 0 && w > pad * 2 && h > pad * 2) {
           const eNorm = edge / 100;
-          const maxLineLum = 108 + eNorm * 34; // 仅作用于真正深色/中深色线稿，绝不误伤浅发与皮肤
-          const thLo = 22 - eNorm * 11;        // 双侧均需显著亮于线心
-          const invSpan = 1 / 34;
+          const maxLineLum = 132 + eNorm * 58; // 覆盖 132~190 浅灰/淡蓝/发淡铅笔细线
+          const thLo = 16 - eNorm * 8;         // 双侧亮于线心阈值
+          const sideTh = 56 - eNorm * 22;      // 单侧强边界轮廓阈值（皮肤×深发等漫画边）
+          const invSpan = 1 / 24;
           const rawM = new Uint8Array(total);
 
           for (let y = pad; y < h - pad; y++) {
@@ -3409,44 +3417,95 @@
               if (lc >= maxLineLum) continue;
               const l0 = lum[i];
 
-              // 4 方向双侧最小值（仅当线的左右/上下两侧都比线心亮时才响应，色块边界/阴影过渡响应为 0）
+              // 4 方向双侧最小值（细线/淡线谷值） + 单侧强落差（深色块与亮色区交界轮廓）
               let maxValley = 0;
+              let maxSideDrop = 0;
               const checkDist = d => {
                 const dw = d * w;
                 let a = lum[i - d], b = lum[i + d];
-                let v = (a < b ? a : b) - l0;
-                if (v > maxValley) maxValley = v;
+                let mn = a < b ? a : b, mx = a > b ? a : b;
+                let v = mn - l0; if (v > maxValley) maxValley = v;
+                let s = mx - l0; if (s > maxSideDrop && mn <= l0 + 18) maxSideDrop = s;
 
                 a = lum[i - dw]; b = lum[i + dw];
-                v = (a < b ? a : b) - l0;
-                if (v > maxValley) maxValley = v;
+                mn = a < b ? a : b; mx = a > b ? a : b;
+                v = mn - l0; if (v > maxValley) maxValley = v;
+                s = mx - l0; if (s > maxSideDrop && mn <= l0 + 18) maxSideDrop = s;
 
                 a = lum[i - dw - d]; b = lum[i + dw + d];
-                v = (a < b ? a : b) - l0;
-                if (v > maxValley) maxValley = v;
+                mn = a < b ? a : b; mx = a > b ? a : b;
+                v = mn - l0; if (v > maxValley) maxValley = v;
+                s = mx - l0; if (s > maxSideDrop && mn <= l0 + 18) maxSideDrop = s;
 
                 a = lum[i - dw + d]; b = lum[i + dw - d];
-                v = (a < b ? a : b) - l0;
-                if (v > maxValley) maxValley = v;
+                mn = a < b ? a : b; mx = a > b ? a : b;
+                v = mn - l0; if (v > maxValley) maxValley = v;
+                s = mx - l0; if (s > maxSideDrop && mn <= l0 + 18) maxSideDrop = s;
               };
               checkDist(d1);
               checkDist(d2);
 
-              if (maxValley <= thLo) continue;
-
-              // 按线心自身暗度加权（越暗越稳，接近浅色区平滑归零，绝不弄脏中亮色调）
-              const darkWeight = Math.min(1, (maxLineLum - lc) / 52);
-              const resp = Math.min(1, (maxValley - thLo) * invSpan) * darkWeight;
-              if (resp > 0.05) rawM[i] = (resp * 255) | 0;
+              let resp = 0;
+              if (maxValley > thLo) {
+                const darkWeight = Math.min(1, (maxLineLum - lc) / 38);
+                resp = Math.min(1, (maxValley - thLo) * invSpan) * darkWeight;
+              }
+              if (lc < 115 && maxSideDrop > sideTh) {
+                const sideWeight = Math.min(1, (115 - lc) / 48);
+                const sideResp = Math.min(1, (maxSideDrop - sideTh) / 40) * sideWeight * (0.55 + eNorm * 0.45);
+                if (sideResp > resp) resp = sideResp;
+              }
+              if (resp > 0.04) rawM[i] = (resp * 255) | 0;
             }
           }
 
-          const mask = cleanAndFeatherMask(rawM, w, h);
-          const darkenAmt = 0.28 + eNorm * 0.44; // 原位按本色压实，绝不从邻居搬运黑斑外溢
+          let mask = cleanAndFeatherMask(rawM, w, h);
+
+          // 强度 >= 45 时启用受控 1px 加粗与断口桥接（仅沿线周邻域轻微扩张，不污染平坦浅色区）
+          if (eNorm >= 0.45) {
+            const dilateGain = Math.min(0.68, ((eNorm - 0.45) / 0.55) * 0.68);
+            const thick = new Uint8Array(mask);
+            const dilR = resScale >= 1.6 ? 2 : 1;
+            for (let y = dilR; y < h - dilR; y++) {
+              const r = y * w;
+              for (let x = dilR; x < w - dilR; x++) {
+                const i = r + x;
+                if (!valid[i]) continue;
+                const cur = mask[i];
+                let nbrMax = cur;
+                let m;
+                m = mask[i - 1]; if (m > nbrMax) nbrMax = m;
+                m = mask[i + 1]; if (m > nbrMax) nbrMax = m;
+                m = mask[i - w]; if (m > nbrMax) nbrMax = m;
+                m = mask[i + w]; if (m > nbrMax) nbrMax = m;
+                if (dilR > 1) {
+                  m = mask[i - w - 1]; if (m > nbrMax) nbrMax = m;
+                  m = mask[i - w + 1]; if (m > nbrMax) nbrMax = m;
+                  m = mask[i + w - 1]; if (m > nbrMax) nbrMax = m;
+                  m = mask[i + w + 1]; if (m > nbrMax) nbrMax = m;
+                }
+                if (nbrMax > cur) {
+                  // 仅当像素本身不太亮或处于断口两侧均有线条时才扩线，防止大面积亮皮肤起灰边
+                  const oppH = (mask[i - 1] >= 35 && mask[i + 1] >= 35);
+                  const oppV = (mask[i - w] >= 35 && mask[i + w] >= 35);
+                  const oppH2 = x >= 2 && x < w - 2 && mask[i - 2] >= 40 && mask[i + 2] >= 40;
+                  const oppV2 = y >= 2 && y < h - 2 && mask[i - w * 2] >= 40 && mask[i + w * 2] >= 40;
+                  const isGap = oppH || oppV || oppH2 || oppV2;
+                  const gain = isGap ? Math.min(0.95, dilateGain + 0.35) : (lumRaw[i] < 195 ? dilateGain : dilateGain * 0.45);
+                  const val = (nbrMax * gain) | 0;
+                  if (val > cur) thick[i] = val;
+                }
+              }
+            }
+            mask = thick;
+          }
+
+          const darkenAmt = 0.42 + eNorm * 0.46; // 最高 88% 压实，淡灰/淡蓝线立刻变清晰实线
           for (let i = 0; i < total; i++) {
             const m = mask[i];
             if (m < 8 || !valid[i]) continue;
-            const factor = 1 - (m / 255) * darkenAmt;
+            const t = (m / 255) * darkenAmt;
+            const factor = 1 - t;
             const p4 = i * 4;
             out[p4]     = (out[p4]     * factor + 0.5) | 0;
             out[p4 + 1] = (out[p4 + 1] * factor + 0.5) | 0;
@@ -6118,6 +6177,7 @@
           `;
         } else {
           $('exportPrimaryLabel').textContent = '导出全局干净 SVG';
+          $('dockMetrics').innerHTML = `<span><strong>${state.origW}×${state.origH}</strong></span><span>·</span><span>${state.ps.enabled ? 'PS 修图已预览' : '待生成矢量'}</span>`;
         }
       } else {
         const r = state.r;
@@ -6139,6 +6199,7 @@
           `;
         } else {
           $('exportPrimaryLabel').textContent = '导出区域精修 SVG';
+          $('dockMetrics').innerHTML = `<span><strong>${state.origW}×${state.origH}</strong></span><span>·</span><span>${state.ps.enabled ? 'PS 修图已预览' : '待生成矢量'}</span>`;
         }
       }
     }

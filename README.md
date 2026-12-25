@@ -4,6 +4,10 @@
 >
 > Zero-dependency, offline-ready, dual-engine bitmap-to-SVG studio featuring PS pre-retouching, CIELAB quantization, zero-gap shared-arc vectorization, and RAG regional refinement.
 
+## 📥 下载最新版本
+
+- **推荐下载**：前往 [Releases (Latest)](https://github.com/tjh01a/Lumina-SVG-Pro/releases/latest) 直接下载单文件 `lumina_svg_pro.html`（双击即可 100% 离线运行）。
+
 ## 核心特性
 
 - **100% 零依赖 · 离线可用**：单文件 HTML/CSS/JS（无外部字体、CDN 或后端依赖），双击 `index.html` 即可运行，数据全程留在本地浏览器。
