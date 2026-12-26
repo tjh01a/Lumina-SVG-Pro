@@ -2280,11 +2280,11 @@
               导入图片进入第 3 步后，自动评估色数、路径数与导出体积，适配 Lumina Studio 2 叠色切片秒开。
             </div>
             <div class="field-mini">
-              <label>一键 3D 打印甜点预设</label>
+              <label>一键 3D 打印甜点预设（统一 64 色）</label>
               <div class="grid-3" id="luminaPresetPills">
-                <button type="button" class="pill-opt" data-lpreset="fine" title="轻度 3×3 大片化 + 48 色硬上限">精细 48色</button>
-                <button type="button" class="pill-opt" data-lpreset="balanced" title="中度 5×5 大片化 + 32 色硬上限（推荐）">平衡 32色</button>
-                <button type="button" class="pill-opt" data-lpreset="ultra" title="强力 5×5×2 大片化 + 24 色硬上限">极净 24色</button>
+                <button type="button" class="pill-opt" data-lpreset="fine" title="轻度大片化（12轮单向融墨 + 清<10px碎点）+ 64色上限">精细 64色</button>
+                <button type="button" class="pill-opt active" data-lpreset="balanced" title="中度大片化（12轮单向融墨 + 清<18px碎点）+ 64色上限（推荐）">平衡 64色</button>
+                <button type="button" class="pill-opt" data-lpreset="ultra" title="强力大片化（12轮单向融墨 + 清<30px碎点）+ 64色上限">极净 64色</button>
               </div>
             </div>
           </section>
@@ -2293,23 +2293,19 @@
           <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#F0FDF4 0%,#FFFFFF 100%); border-color:rgba(5,150,105,0.28);">
             <div class="step-head">
               <div class="step-label"><span class="step-badge" style="background:var(--emerald);">1</span>3D 打印大片化（消雪花）</div>
-              <span class="step-meta" id="solidifyMeta">轻 · 48色上限</span>
+              <span class="step-meta" id="solidifyMeta">中 · 64色上限</span>
             </div>
             <div class="grid-4" id="regSolidifyPills">
-              <button type="button" class="pill-opt" data-solidify="0">关</button>
-              <button type="button" class="pill-opt active" data-solidify="1" title="3×3 护线多数投票 + 清 ≤6px 孤立碎点">轻 (推荐)</button>
-              <button type="button" class="pill-opt" data-solidify="2" title="5×5 护线多数投票 + 清 ≤14px 碎点">中</button>
-              <button type="button" class="pill-opt" data-solidify="3" title="5×5×2 强力大片纯色 + 清 ≤26px 碎点">强</button>
+              <button type="button" class="pill-opt" data-solidify="0" title="关闭大片化，保留原始像素细节（容差 0.45）">关</button>
+              <button type="button" class="pill-opt" data-solidify="1" title="v5.4 轻：3×3 护线投票 + 12轮单向融墨 + 清<10px碎点（容差 0.85）">轻</button>
+              <button type="button" class="pill-opt active" data-solidify="2" title="v5.4 中：3×3×2 护线投票 + 12轮单向融墨 + 清<18px碎点（容差 0.90，推荐）">中 (推荐)</button>
+              <button type="button" class="pill-opt" data-solidify="3" title="v5.4 强：5×5×2 强力大片 + 12轮单向融墨 + 清<30px碎点（容差 0.95）">强</button>
             </div>
             <div class="field-mini">
               <label>全局色数硬上限（防微差色炸层）</label>
               <select id="regGlobalColorCap">
+                <option value="64" selected>最多 64 色（默认推荐）</option>
                 <option value="0">不限制（原样输出）</option>
-                <option value="64">最多 64 色</option>
-                <option value="48" selected>最多 48 色（推荐）</option>
-                <option value="32">最多 32 色（大片更净）</option>
-                <option value="24">最多 24 色（极净叠色）</option>
-                <option value="16">最多 16 色（丝网海报）</option>
               </select>
             </div>
             <div class="toggle-row" title="合并时吸附回底稿原色，杜绝多区各自平均造出几百个微差色">
@@ -3023,8 +3019,8 @@
         finalPalette: [],
         manualOverrides: new Map(),
         manualMerges: new Map(),
-        solidifyLevel: 1, // 0=关, 1=轻(3×3), 2=中(5×5), 3=强(5×5×2)
-        globalColorCap: 48,
+        solidifyLevel: 2, // 0=关, 1=轻(3×3), 2=中(3×3×2 推荐), 3=强(5×5×2)
+        globalColorCap: 64,
         refinedSvgString: '',
         refinedSvgBytes: 0,
         refinedPathCount: 0,
@@ -6776,7 +6772,7 @@
             $('luminaHealthBadge').textContent = isFast ? '秒开 ✅' : (isMed ? '适中 ⚠️' : '偏重 🔴');
             $('luminaHealthSummary').innerHTML =
               `色数：<strong>${activeCols}</strong> · 路径：<strong>${r.refinedPathCount}</strong> · 体积：<strong>${kbRef} KB</strong><br/>` +
-              (isFast ? '已达 Lumina 秒开标准，5 层叠色干净利落！' : '建议调高「3D 打印大片化」或下调全局色数上限（32 / 24 色）并启用 LUT 感知。');
+              (isFast ? '已达 Lumina 秒开标准，5 层叠色干净利落！' : '建议调高「3D 打印大片化」至 中/强（64 色上限）并启用 LUT 感知。');
           }
         } else {
           $('exportPrimaryLabel').textContent = state.activeFeature === 'lumina' ? '导出 Lumina 专用 SVG' : '导出区域精修 SVG';
@@ -7382,7 +7378,7 @@
         b.classList.toggle('active', parseInt(b.dataset.solidify, 10) === lv);
       });
       // 与甜点预设按钮同步：手动偏离 preset 组合时自动取消高亮
-      const presetCfg = { fine: [1, 48], balanced: [2, 32], ultra: [3, 24] };
+      const presetCfg = { fine: [1, 64], balanced: [2, 64], ultra: [3, 64] };
       $('luminaPresetPills')?.querySelectorAll('.pill-opt').forEach(b => {
         const pair = presetCfg[b.dataset.lpreset];
         b.classList.toggle('active', Boolean(pair && pair[0] === lv && pair[1] === cap));
@@ -7394,7 +7390,7 @@
       state.r.solidifyLevel = parseInt(btn.dataset.solidify, 10) || 0;
       syncSolidifyMetaUI();
       if (state.r.ready) {
-        const tips = ['已关闭大片化（还原原始像素）', '大片化：轻 (3×3 护线消雪花)', '大片化：中 (5×5 成片纯色)', '大片化：强 (5×5×2 极净叠色)'];
+        const tips = ['已关闭大片化（还原原始像素，容差 0.45）', '大片化：轻 (3×3 护线 + 12轮融墨 + 清<10px)', '大片化：中 (3×3×2 护线 + 12轮融墨 + 清<18px，推荐)', '大片化：强 (5×5×2 强力大片 + 12轮融墨 + 清<30px)'];
         showToast(tips[state.r.solidifyLevel] || tips[0], 'success');
         runRegionalRefinement(true);
       }
@@ -7472,9 +7468,9 @@
       const btn = e.target.closest('[data-lpreset]');
       if (!btn) return;
       const map = {
-        fine: { lv: 1, cap: 48, label: '精细 48色 · 轻度大片化' },
-        balanced: { lv: 2, cap: 32, label: '平衡 32色 · 中度大片化' },
-        ultra: { lv: 3, cap: 24, label: '极净 24色 · 强力大片化' }
+        fine: { lv: 1, cap: 64, label: '精细 64色 · 轻度大片化' },
+        balanced: { lv: 2, cap: 64, label: '平衡 64色 · 中度大片化' },
+        ultra: { lv: 3, cap: 64, label: '极净 64色 · 强力大片化' }
       };
       const cfg = map[btn.dataset.lpreset];
       if (!cfg) return;
