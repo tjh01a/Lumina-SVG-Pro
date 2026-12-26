@@ -2239,6 +2239,35 @@
             </div>
           </section>
 
+          <!-- 3D 打印大片化（护线消雪花 + 全局色数硬上限） -->
+          <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#F0FDF4 0%,#FFFFFF 100%); border-color:rgba(5,150,105,0.28);">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge" style="background:var(--emerald);">4</span>3D 打印大片化（消雪花）</div>
+              <span class="step-meta" id="solidifyMeta">轻 · 48色上限</span>
+            </div>
+            <div class="grid-4" id="regSolidifyPills">
+              <button type="button" class="pill-opt" data-solidify="0">关</button>
+              <button type="button" class="pill-opt active" data-solidify="1" title="3×3 护线多数投票 + 清 ≤6px 孤立碎点">轻 (推荐)</button>
+              <button type="button" class="pill-opt" data-solidify="2" title="5×5 护线多数投票 + 清 ≤14px 碎点">中</button>
+              <button type="button" class="pill-opt" data-solidify="3" title="5×5×2 强力大片纯色 + 清 ≤26px 碎点">强</button>
+            </div>
+            <div class="field-mini">
+              <label>全局色数硬上限（防微差色炸层）</label>
+              <select id="regGlobalColorCap">
+                <option value="0">不限制（原样输出）</option>
+                <option value="64">最多 64 色</option>
+                <option value="48" selected>最多 48 色（推荐）</option>
+                <option value="32">最多 32 色（大片更净）</option>
+                <option value="24">最多 24 色（极净叠色）</option>
+                <option value="16">最多 16 色（丝网海报）</option>
+              </select>
+            </div>
+            <div class="toggle-row" title="合并时吸附回底稿原色，杜绝 9 个区域各自平均造出 320 个微差色">
+              <span>禁止造新色（防 320 色炸雪花）</span>
+              <label class="switch"><input type="checkbox" id="optSnapBasePalette" checked /><span class="switch-track"></span></label>
+            </div>
+          </section>
+
           <!-- 全局保护选项 -->
           <section class="step-card" style="gap:8px;">
             <div class="toggle-row">
@@ -2883,6 +2912,8 @@
         finalPalette: [],
         manualOverrides: new Map(),
         manualMerges: new Map(),
+        solidifyLevel: 1, // 0=关, 1=轻(3×3), 2=中(5×5), 3=强(5×5×2)
+        globalColorCap: 48,
         refinedSvgString: '',
         refinedSvgBytes: 0,
         refinedPathCount: 0,
@@ -4429,7 +4460,7 @@
       const baseArea = 22 * speckleScale;
       const resRatio = Math.max(w, h) / 1200;
       const minAreaPx = Math.max(2, Math.round(baseArea * resRatio * resRatio));
-      const removedSpeckles = removeSmallIslands(labels, w, h, minAreaPx, palette);
+      const removedSpeckles = removeSmallIslands(labels, w, h, minAreaPx, palette, protectLines);
 
       let prunedColorsCount = 0;
       if (deltaEThresh > 0 && palette.length > 2) {
@@ -4530,7 +4561,97 @@
       return { palette: newPal, mergedCount };
     }
 
-    function removeSmallIslands(labels, w, h, minAreaPx, palette = null) {
+    // ==================== 3D 打印大片化：骨架保护 + 保边多数投票（Majority/Mode Filter） ====================
+    function applyMajoritySolidify(labels, palette, w, h, level, protectLines = true) {
+      if (!labels || !palette || !palette.length || level <= 0 || w < 3 || h < 3) return 0;
+      const total = w * h;
+      const radius = level === 1 ? 1 : 2;
+      const passes = level >= 3 ? 2 : 1;
+
+      // 1) 构建骨架/细节保护掩膜：锁定深色线稿 + 任意方向 1~2px 高对比细笔画（文字/五官/高光绝不糊）
+      const keep = new Uint8Array(total);
+      const strokeDiffSq = 24 * 24;
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const i = row + x;
+          const c = labels[i];
+          if (c < 0 || !palette[c]) continue;
+          const pC = palette[c];
+          if (protectLines && pC.lab[0] < 38) { keep[i] = 1; continue; }
+          const cL = labels[i - 1], cR = labels[i + 1];
+          const cU = labels[i - w], cD = labels[i + w];
+          const hitH = cL >= 0 && cR >= 0 && cL !== c && cR !== c && palette[cL] && palette[cR] &&
+            labDistSq(pC.lab, palette[cL].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cR].lab) >= strokeDiffSq;
+          if (hitH) { keep[i] = 1; continue; }
+          const hitV = cU >= 0 && cD >= 0 && cU !== c && cD !== c && palette[cU] && palette[cD] &&
+            labDistSq(pC.lab, palette[cU].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cD].lab) >= strokeDiffSq;
+          if (hitV) keep[i] = 1;
+        }
+      }
+
+      // 2) 保边加权多数投票：把大块色面内的红黄蓝互插碎点压平为周边大片主色
+      let cur = labels;
+      let tmp = new Int32Array(total);
+      const nKeys = new Int32Array(25);
+      const nWts = new Float32Array(25);
+      let changedTotal = 0;
+
+      for (let pass = 0; pass < passes; pass++) {
+        tmp.set(cur);
+        const yStart = radius, yEnd = h - radius;
+        const xStart = radius, xEnd = w - radius;
+        let passChanged = 0;
+
+        for (let y = yStart; y < yEnd; y++) {
+          const row = y * w;
+          for (let x = xStart; x < xEnd; x++) {
+            const i = row + x;
+            const c = cur[i];
+            if (c < 0 || keep[i]) continue;
+
+            let nLen = 0;
+            let totalWt = 0;
+            for (let dy = -radius; dy <= radius; dy++) {
+              const rOff = (y + dy) * w;
+              for (let dx = -radius; dx <= radius; dx++) {
+                const nc = cur[rOff + x + dx];
+                if (nc < 0) continue;
+                const wt = (dx === 0 && dy === 0) ? 1.35 : ((Math.abs(dx) <= 1 && Math.abs(dy) <= 1) ? 1.0 : 0.65);
+                totalWt += wt;
+                let found = -1;
+                for (let m = 0; m < nLen; m++) {
+                  if (nKeys[m] === nc) { found = m; break; }
+                }
+                if (found >= 0) nWts[found] += wt;
+                else if (nLen < 25) { nKeys[nLen] = nc; nWts[nLen] = wt; nLen++; }
+              }
+            }
+            if (nLen <= 1) continue;
+
+            let bestK = c, bestWt = -1;
+            for (let m = 0; m < nLen; m++) {
+              if (nWts[m] > bestWt) { bestWt = nWts[m]; bestK = nKeys[m]; }
+            }
+            if (bestK !== c && bestWt >= totalWt * 0.44) {
+              tmp[i] = bestK;
+              passChanged++;
+            }
+          }
+        }
+        if (passChanged === 0) break;
+        changedTotal += passChanged;
+        if (pass === passes - 1) {
+          labels.set(tmp);
+        } else {
+          cur = tmp;
+          tmp = new Int32Array(total);
+        }
+      }
+      return changedTotal;
+    }
+
+    function removeSmallIslands(labels, w, h, minAreaPx, palette = null, protectLines = false) {
       const total = w * h;
       let totalOpaque = 0;
       for (let i = 0; i < total; i++) if (labels[i] >= 0) totalOpaque++;
@@ -4556,33 +4677,39 @@
         for (let i = 0; i < total; i++) {
           if (visited[i] || labels[i] < 0) continue;
           const col = labels[i];
-          let head = 0, tail = 0;
+          let head = 0, tail = 0, borderLen = 0;
           queue[tail++] = i; visited[i] = 1;
           nKeys.length = 0;
           nCnts.length = 0;
           while (head < tail) {
             const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
-            if (cx > 0) { const ni = curr - 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else recordNbr(nc); }
-            if (cx < w - 1) { const ni = curr + 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else recordNbr(nc); }
-            if (cy > 0) { const ni = curr - w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else recordNbr(nc); }
-            if (cy < h - 1) { const ni = curr + w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else recordNbr(nc); }
+            if (cx > 0) { const ni = curr - 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
+            if (cx < w - 1) { const ni = curr + 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
+            if (cy > 0) { const ni = curr - w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
+            if (cy < h - 1) { const ni = curr + w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
           }
           if (tail < minAreaPx && tail < totalOpaque && nKeys.length > 0) {
-            // 色差亲和度 + 护线小岛吞并：防止浅色杂点被黑线吞噬形成毛刺黑瘤
-            let bestN = nKeys[0], bestScore = -1;
             const cPal = (palette && palette[col]) ? palette[col] : null;
+            // 形状 + 对比度感知：保留细长高对比笔画/文字/发丝，仅吞并紧凑孤立碎点
+            let bestN = nKeys[0], bestScore = -1, bestDOk = 0;
             for (let m = 0; m < nKeys.length; m++) {
               const nc = nKeys[m];
-              let score = nCnts[m];
+              let score = nCnts[m], dOk = 0;
               if (cPal && nc >= 0 && palette[nc]) {
                 const nPal = palette[nc];
-                const dOk = Math.sqrt(labDistSq(cPal.lab, nPal.lab));
+                dOk = Math.sqrt(labDistSq(cPal.lab, nPal.lab));
                 score = nCnts[m] / (1 + dOk * 0.10);
                 if (cPal.lab[0] > 55 && nPal.lab[0] < 37) score *= 0.35;
               } else if (cPal && nc < 0) {
                 score = nCnts[m] * 0.4;
               }
-              if (score > bestScore) { bestScore = score; bestN = nc; }
+              if (score > bestScore) { bestScore = score; bestN = nc; bestDOk = dOk; }
+            }
+            if (cPal) {
+              const elongation = borderLen / Math.max(1, tail);
+              const isThinHighContrast = tail >= 3 && elongation >= 1.55 && bestDOk >= 24;
+              const isDarkStroke = protectLines && cPal.lab[0] < 37 && tail >= 2 && elongation >= 1.35;
+              if (isThinHighContrast || isDarkStroke) continue;
             }
             for (let k = 0; k < tail; k++) labels[queue[k]] = bestN;
             if (bestN < 0) totalOpaque -= tail;
@@ -5026,6 +5153,10 @@
 
       const protectLines = $('optRegProtectLines').checked;
       const unifyCross = $('optUnifyCross').checked;
+      const snapToBase = $('optSnapBasePalette') ? $('optSnapBasePalette').checked : true;
+      const solidifyLevel = rState.solidifyLevel | 0;
+      const globalColorCap = parseInt($('regGlobalColorCap')?.value ?? rState.globalColorCap ?? 0, 10) || 0;
+      rState.globalColorCap = globalColorCap;
       const r2z = rState.regionToZoneId;
       const zParams = rState.zones.map(z => getZoneParams(z.strength, w, h));
 
@@ -5135,10 +5266,12 @@
             const keep = active[bi].area >= active[bj].area ? bi : bj;
             const drop = keep === bi ? bj : bi;
             const w1 = active[keep].area, w2 = active[drop].area, wt = w1 + w2;
-            active[keep].r = Math.round((active[keep].r * w1 + active[drop].r * w2) / wt);
-            active[keep].g = Math.round((active[keep].g * w1 + active[drop].g * w2) / wt);
-            active[keep].b = Math.round((active[keep].b * w1 + active[drop].b * w2) / wt);
-            active[keep].lab = rgbToLab(active[keep].r, active[keep].g, active[keep].b);
+            if (!snapToBase) {
+              active[keep].r = Math.round((active[keep].r * w1 + active[drop].r * w2) / wt);
+              active[keep].g = Math.round((active[keep].g * w1 + active[drop].g * w2) / wt);
+              active[keep].b = Math.round((active[keep].b * w1 + active[drop].b * w2) / wt);
+              active[keep].lab = rgbToLab(active[keep].r, active[keep].g, active[keep].b);
+            }
             active[keep].area = wt;
             for (const rt of active[drop].roots) active[keep].roots.push(rt);
             active[drop].alive = false;
@@ -5243,6 +5376,58 @@
         finalLabels[i] = fc;
         if (fc >= 0) { finalPalette[fc].count++; totalOpaque++; }
       }
+
+      // ===== 方法 2：全局色数硬上限（迭代合并最小占比多余色，绝不出现 320 色炸层） =====
+      if (globalColorCap > 0) {
+        const alive = finalPalette.map(p => p.count > 0 && !p.excluded);
+        let activeCnt = 0;
+        for (let i = 0; i < alive.length; i++) if (alive[i]) activeCnt++;
+        if (activeCnt > globalColorCap) {
+          const capRemap = new Int32Array(finalPalette.length).map((_, i) => i);
+          while (activeCnt > globalColorCap) {
+            let smIdx = -1, smCnt = Infinity;
+            for (let i = 0; i < finalPalette.length; i++) {
+              if (!alive[i]) continue;
+              if (finalPalette[i].count < smCnt) { smCnt = finalPalette[i].count; smIdx = i; }
+            }
+            if (smIdx === -1) break;
+            let bestT = -1, bestD = Infinity;
+            for (let i = 0; i < finalPalette.length; i++) {
+              if (!alive[i] || i === smIdx) continue;
+              const d = labDistSq(finalPalette[smIdx].lab, finalPalette[i].lab);
+              if (d < bestD) { bestD = d; bestT = i; }
+            }
+            if (bestT === -1) break;
+            finalPalette[bestT].count += finalPalette[smIdx].count;
+            finalPalette[smIdx].count = 0;
+            alive[smIdx] = false;
+            for (let k = 0; k < capRemap.length; k++) if (capRemap[k] === smIdx) capRemap[k] = bestT;
+            activeCnt--;
+          }
+          for (let i = 0; i < finalLabels.length; i++) {
+            const c = finalLabels[i];
+            if (c >= 0) finalLabels[i] = capRemap[c];
+          }
+          for (let i = 0; i < mergeMap.length; i++) mergeMap[i] = capRemap[mergeMap[i]];
+        }
+      }
+
+      // ===== 方法 1 & 3：骨架保护多数投票大片化 + 形状感知碎点并岛 =====
+      if (solidifyLevel > 0) {
+        applyMajoritySolidify(finalLabels, finalPalette, w, h, solidifyLevel, protectLines);
+        const resRatio = Math.max(w, h) / 1200;
+        const baseMin = solidifyLevel === 1 ? 6 : (solidifyLevel === 2 ? 14 : 26);
+        const minAreaPx = Math.max(2, Math.round(baseMin * resRatio * resRatio));
+        removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines);
+        // 重算大片化与并岛后的精确色板计数
+        for (let i = 0; i < finalPalette.length; i++) finalPalette[i].count = 0;
+        totalOpaque = 0;
+        for (let i = 0; i < finalLabels.length; i++) {
+          const fc = finalLabels[i];
+          if (fc >= 0) { finalPalette[fc].count++; totalOpaque++; }
+        }
+      }
+
       const denom = Math.max(1, totalOpaque);
       for (const p of finalPalette) p.percent = (p.count / denom) * 100;
 
@@ -5279,9 +5464,38 @@
         const zi = r2z[i];
         zOrigPaths[zi]++;
         zOrigCols[zi].add(regs[i].colorIdx);
-        const fc = regFinalColor[i];
-        if (fc >= 0) zCurCols[zi].add(fc);
-        if (fFind(i) === i) zCurPaths[zi]++;
+      }
+
+      if (solidifyLevel > 0 && rState.pixelZoneGrid) {
+        // 大片化后直接基于 finalLabels 统计各区实际连通块与色数，保证卡片数字与最终 SVG 一致
+        const pzg = rState.pixelZoneGrid;
+        const tot = w * h;
+        const vis = new Uint8Array(tot);
+        const q = new Int32Array(tot);
+        for (let i = 0; i < tot; i++) {
+          const fc = finalLabels[i];
+          if (fc < 0) continue;
+          const zi = pzg[i];
+          if (zi >= 0) zCurCols[zi].add(fc);
+          if (vis[i]) continue;
+          if (zi >= 0) zCurPaths[zi]++;
+          let hd = 0, tl = 0;
+          q[tl++] = i; vis[i] = 1;
+          while (hd < tl) {
+            const cur = q[hd++], cx = cur % w, cy = (cur - cx) / w;
+            if (cx > 0) { const ni = cur - 1; if (!vis[ni] && finalLabels[ni] === fc && pzg[ni] === zi) { vis[ni] = 1; q[tl++] = ni; } }
+            if (cx < w - 1) { const ni = cur + 1; if (!vis[ni] && finalLabels[ni] === fc && pzg[ni] === zi) { vis[ni] = 1; q[tl++] = ni; } }
+            if (cy > 0) { const ni = cur - w; if (!vis[ni] && finalLabels[ni] === fc && pzg[ni] === zi) { vis[ni] = 1; q[tl++] = ni; } }
+            if (cy < h - 1) { const ni = cur + w; if (!vis[ni] && finalLabels[ni] === fc && pzg[ni] === zi) { vis[ni] = 1; q[tl++] = ni; } }
+          }
+        }
+      } else {
+        for (let i = 0; i < nReg; i++) {
+          const zi = r2z[i];
+          const fc = regFinalColor[i];
+          if (fc >= 0) zCurCols[zi].add(fc);
+          if (fFind(i) === i) zCurPaths[zi]++;
+        }
       }
       rState.zones.forEach((z, zi) => {
         z.stats = {
@@ -6777,6 +6991,38 @@
       showToast('已删除自定义重点区');
       runRegionalRefinement(true);
     });
+    // 3D 打印大片化（关 / 轻 / 中 / 强）+ 全局色数硬上限 + 禁止造新色
+    function syncSolidifyMetaUI() {
+      const lvNames = ['关', '轻', '中', '强'];
+      const lv = state.r.solidifyLevel | 0;
+      const cap = parseInt($('regGlobalColorCap')?.value ?? state.r.globalColorCap ?? 0, 10) || 0;
+      if ($('solidifyMeta')) {
+        $('solidifyMeta').textContent = `${lvNames[lv] || '关'} · ${cap > 0 ? `${cap}色上限` : '不限色'}`;
+      }
+      $('regSolidifyPills')?.querySelectorAll('.pill-opt').forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.solidify, 10) === lv);
+      });
+    }
+    $('regSolidifyPills')?.addEventListener('click', e => {
+      const btn = e.target.closest('.pill-opt');
+      if (!btn) return;
+      state.r.solidifyLevel = parseInt(btn.dataset.solidify, 10) || 0;
+      syncSolidifyMetaUI();
+      if (state.r.ready) {
+        const tips = ['已关闭大片化（还原原始像素）', '大片化：轻 (3×3 护线消雪花)', '大片化：中 (5×5 成片纯色)', '大片化：强 (5×5×2 极净叠色)'];
+        showToast(tips[state.r.solidifyLevel] || tips[0], 'success');
+        runRegionalRefinement(true);
+      }
+    });
+    $('regGlobalColorCap')?.addEventListener('change', () => {
+      state.r.globalColorCap = parseInt($('regGlobalColorCap').value, 10) || 0;
+      syncSolidifyMetaUI();
+      if (state.r.ready) runRegionalRefinement(true);
+    });
+    $('optSnapBasePalette')?.addEventListener('change', () => {
+      if (state.r.ready) runRegionalRefinement(true);
+    });
+
     ['optRegProtectLines', 'optUnifyCross', 'optRegGroupByColor', 'optAntiSeamStroke'].forEach(id => {
       $(id).addEventListener('change', () => {
         if (id === 'optRegGroupByColor' || id === 'optAntiSeamStroke') {
