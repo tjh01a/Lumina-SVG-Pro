@@ -2322,51 +2322,10 @@
             </div>
           </section>
 
-          <!-- Lumina 真·LUT 叠色感知（导入本机 .npy / lumina_lut.json） -->
-          <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#EEF2FF 0%,#FFFFFF 100%); border-color:rgba(79,70,229,0.28);">
-            <div class="step-head">
-              <div class="step-label"><span class="step-badge" style="background:var(--accent-indigo);">2</span>Lumina 真·LUT 叠色感知</div>
-              <span class="step-meta" id="lutMetaText">未加载</span>
-            </div>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-xs btn-primary" id="btnImportLut" style="flex:1;">📂 导入 .npy / lumina_lut.json</button>
-              <button type="button" class="btn btn-xs" id="btnClearLut" style="display:none;">清除</button>
-              <input type="file" id="lutFileInput" accept=".json,.npy" style="display:none;" />
-            </div>
-            <div style="font-size:10.3px; color:var(--ink-muted); line-height:1.38;">
-              支持 Lumina Studio 2 开源格式 <code>lumina_lut.json</code> 与 <code>.npy</code>（本机位于 <code>lut-preset/</code> 目录）。导入后可直看 5 层切片并稳层合并。
-            </div>
-            <div id="lutControlsBox" style="display:none; flex-direction:column; gap:7px;">
-              <div class="toggle-row" title="合并颜色与吞并散点时，优先选共享最多光学层的配方">
-                <span>LUT 配方感知合并（稳层去雪花）</span>
-                <label class="switch"><input type="checkbox" id="optLutAware" checked /><span class="switch-track"></span></label>
-              </div>
-              <div class="toggle-row" title="将导出 SVG 色值直接吸附到 LUT 实测可打印 RGB">
-                <span>色值吸附到 LUT 实测 RGB</span>
-                <label class="switch"><input type="checkbox" id="optLutSnapRgb" checked /><span class="switch-track"></span></label>
-              </div>
-              <div class="ctrl-row" style="gap:3px;">
-                <div class="ctrl-label"><span class="ctrl-name">配方连续度权重</span><span class="ctrl-val tabular" id="valLutWeight">4.5</span></div>
-                <input type="range" class="std-range" id="rngLutWeight" min="0" max="12" step="0.5" value="4.5" />
-              </div>
-              <div class="field-mini">
-                <label>单层光学切片预览（导入 Lumina 前直看）</label>
-                <div id="lutLayerBar" style="display:grid; grid-template-columns:repeat(6,1fr); gap:4px;">
-                  <button type="button" class="pill-opt active" data-layer="-1">合成</button>
-                  <button type="button" class="pill-opt" data-layer="0">L1</button>
-                  <button type="button" class="pill-opt" data-layer="1">L2</button>
-                  <button type="button" class="pill-opt" data-layer="2">L3</button>
-                  <button type="button" class="pill-opt" data-layer="3">L4</button>
-                  <button type="button" class="pill-opt" data-layer="4">L5</button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- 3 · AI 预修图提示词（专为 Lumina 5 层叠色防雪花调校） -->
+          <!-- 2 · AI 预修图提示词（专为 Lumina 5 层叠色防雪花调校） -->
           <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#FFFBEB 0%,#FFFFFF 100%); border-color:rgba(217,119,6,0.28);">
             <div class="step-head">
-              <div class="step-label"><span class="step-badge" style="background:var(--amber);">3</span>AI 预修图提示词</div>
+              <div class="step-label"><span class="step-badge" style="background:var(--amber);">2</span>AI 预修图提示词</div>
               <div id="luminaPromptLangSeg" style="display:inline-flex; gap:3px; background:var(--bg-muted); padding:2px; border-radius:7px;">
                 <button type="button" class="pill-opt active" data-lplang="zh" style="padding:2px 7px; font-size:10px;">中文</button>
                 <button type="button" class="pill-opt" data-lplang="en" style="padding:2px 7px; font-size:10px;">EN</button>
@@ -4720,14 +4679,61 @@
       const parts = [];
       const sorted = palette.map((_, i) => i).sort((a, b) => palette[b].count - palette[a].count);
       let gId = 1;
+      const minSubSpan = opts.minSubpathSpan || 0;
+      const minSubArea = opts.minSubpathArea || 0;
+
+      // v6.2: 纯 SVG 源头子路径过滤 + 紧凑化（不依赖任何外部 LUT）
+      const filterAndCompact = dStr => {
+        if (minSubSpan > 0) {
+          const toks = dStr.match(/[MLCQZ]|-?\d*\.?\d+/g);
+          if (toks && toks.length >= 6) {
+            let i = 0, cur = '', cx = 0, cy = 0, sx0 = 0, sy0 = 0;
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, area2 = 0;
+            const upd = (x, y) => {
+              if (x < minX) minX = x; if (x > maxX) maxX = x;
+              if (y < minY) minY = y; if (y > maxY) maxY = y;
+            };
+            while (i < toks.length) {
+              const tk = toks[i];
+              if (tk === 'M' || tk === 'L' || tk === 'C' || tk === 'Q' || tk === 'Z') { cur = tk; i++; }
+              if (cur === 'M') {
+                cx = +toks[i++]; cy = +toks[i++]; sx0 = cx; sy0 = cy; upd(cx, cy); cur = 'L';
+              } else if (cur === 'L') {
+                const nx = +toks[i++], ny = +toks[i++];
+                area2 += cx * ny - nx * cy; cx = nx; cy = ny; upd(cx, cy);
+              } else if (cur === 'C') {
+                upd(+toks[i++], +toks[i++]); upd(+toks[i++], +toks[i++]);
+                const nx = +toks[i++], ny = +toks[i++];
+                area2 += cx * ny - nx * cy; cx = nx; cy = ny; upd(cx, cy);
+              } else if (cur === 'Q') {
+                upd(+toks[i++], +toks[i++]);
+                const nx = +toks[i++], ny = +toks[i++];
+                area2 += cx * ny - nx * cy; cx = nx; cy = ny; upd(cx, cy);
+              } else if (cur === 'Z') {
+                area2 += cx * sy0 - sx0 * cy; cx = sx0; cy = sy0; cur = '';
+              } else { i++; }
+            }
+            const span = Math.max(maxX - minX, maxY - minY);
+            const area = Math.abs(area2) * 0.5;
+            if (span <= minSubSpan && area < minSubArea) return '';
+          }
+        }
+        return dStr.replace(/(\d)\.0(?=\D|$)/g, '$1').replace(/-0(?=\D|$)/g, '0').replace(/ -/g, '-');
+      };
 
       for (const idx of sorted) {
         const p = palette[idx];
         if (p.excluded || p.count === 0) continue;
-        const paths = colorPaths[idx];
-        if (!paths || paths.length === 0) continue;
-        pathCount += paths.length;
-        const dAll = paths.join(' ');
+        const rawPaths = colorPaths[idx];
+        if (!rawPaths || rawPaths.length === 0) continue;
+        const kept = [];
+        for (let pi = 0; pi < rawPaths.length; pi++) {
+          const cd = filterAndCompact(rawPaths[pi]);
+          if (cd) kept.push(cd);
+        }
+        if (kept.length === 0) continue;
+        pathCount += kept.length;
+        const dAll = kept.join('');
         const seamAttr = antiSeamStroke ? ` stroke="${p.hex}" stroke-width="${seamWidth}" stroke-linejoin="round"` : '';
         if (groupByColor) {
           parts.push(`  <g id="color-${gId++}" data-color="${p.hex}" data-idx="${idx}" fill="${p.hex}"${seamAttr}>\n    <path fill-rule="evenodd" d="${dAll}"/>\n  </g>`);
@@ -5369,6 +5375,64 @@
         if (passRemoved === 0) break;
       }
       return totalRemoved;
+    }
+
+    // v6.2: 大色块内部微孔填平（纯源头净化：把被 ≥88% 单一主色包裹的微小孤立斑点直接填平，护住瞳孔高光）
+    function fillTinyInteriorHoles(labels, w, h, maxHoleArea, palette = null) {
+      if (!labels || maxHoleArea <= 0) return 0;
+      const total = w * h;
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let filled = 0;
+
+      for (let i = 0; i < total; i++) {
+        if (visited[i] || labels[i] < 0) continue;
+        const col = labels[i];
+        let head = 0, tail = 0, touchesEdge = false;
+        let domNbr = -1, domCnt = 0, borderCnt = 0;
+        const nbrs = new Map();
+        visited[i] = 1;
+        queue[tail++] = i;
+        while (head < tail) {
+          const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
+          if (cx === 0 || cx === w - 1 || cy === 0 || cy === h - 1) touchesEdge = true;
+          const stepNbr = ni => {
+            const nc = labels[ni];
+            if (nc === col) {
+              if (!visited[ni] && tail < maxHoleArea + 2) { visited[ni] = 1; queue[tail++] = ni; }
+            } else if (nc >= 0) {
+              borderCnt++;
+              const c = (nbrs.get(nc) || 0) + 1;
+              nbrs.set(nc, c);
+              if (c > domCnt) { domCnt = c; domNbr = nc; }
+            } else {
+              touchesEdge = true;
+            }
+          };
+          if (cx > 0) stepNbr(curr - 1);
+          if (cx < w - 1) stepNbr(curr + 1);
+          if (cy > 0) stepNbr(curr - w);
+          if (cy < h - 1) stepNbr(curr + w);
+          if (tail > maxHoleArea) {
+            // 超大区域无需继续记录邻域，只做 BFS 标记 visited
+            while (head < tail) {
+              const cur2 = queue[head++], x2 = cur2 % w, y2 = (cur2 - x2) / w;
+              if (x2 > 0 && !visited[cur2 - 1] && labels[cur2 - 1] === col) { visited[cur2 - 1] = 1; queue[tail++] = cur2 - 1; }
+              if (x2 < w - 1 && !visited[cur2 + 1] && labels[cur2 + 1] === col) { visited[cur2 + 1] = 1; queue[tail++] = cur2 + 1; }
+              if (y2 > 0 && !visited[cur2 - w] && labels[cur2 - w] === col) { visited[cur2 - w] = 1; queue[tail++] = cur2 - w; }
+              if (y2 < h - 1 && !visited[cur2 + w] && labels[cur2 + w] === col) { visited[cur2 + w] = 1; queue[tail++] = cur2 + w; }
+            }
+            break;
+          }
+        }
+        if (!touchesEdge && tail <= maxHoleArea && domNbr >= 0 && borderCnt > 0 && domCnt >= borderCnt * 0.88) {
+          // 保护瞳孔白高光（深色眼珠内的极亮小反光点不填）
+          if (palette && palette[col] && palette[domNbr] && palette[col].lab[0] > 84 && palette[domNbr].lab[0] < 38) continue;
+          for (let k = 0; k < tail; k++) labels[queue[k]] = domNbr;
+          filled++;
+        }
+      }
+      return filled;
     }
 
     function computePaletteStats(labels, palette, w, h) {
@@ -6134,6 +6198,9 @@
         const nozzleMin = Math.round(nozzlePx * nozzlePx * nozzleFactor);
         const minAreaPx = Math.max(4, Math.max(Math.round(baseMin * resRatio * resRatio), nozzleMin));
         removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines, effLutWeight, 12);
+        // v6.2: 纯 SVG 大色块内部微孔填平（≥88% 单色包围，保留瞳孔高光）
+        const maxHolePx = Math.max(8, Math.round(minAreaPx * 2.2));
+        fillTinyInteriorHoles(finalLabels, w, h, maxHolePx, finalPalette);
         // 重算大片化与并岛后的精确色板计数
         for (let i = 0; i < finalPalette.length; i++) finalPalette[i].count = 0;
         totalOpaque = 0;
@@ -6347,6 +6414,8 @@
       renderLabelsToCanvas($('canvasRegLive'), rState.finalLabels, rState.finalPalette, rState.workW, rState.workH);
       const solLvl = rState.solidifyLevel | 0;
       const baseTol = solLvl === 1 ? 0.85 : (solLvl === 2 ? 0.90 : (solLvl >= 3 ? 0.95 : 0.45));
+      const minSubSpan = solLvl === 1 ? 2.2 : (solLvl === 2 ? 3.5 : (solLvl >= 3 ? 4.8 : 0));
+      const minSubArea = solLvl === 1 ? 3.5 : (solLvl === 2 ? 8.0 : (solLvl >= 3 ? 15.0 : 0));
       const zTols = rState.zones.map(z => Math.max(baseTol, getZoneParams(z.strength, rState.workW, rState.workH).arcTol));
       const res = vectorizeZeroGap(rState.finalLabels, rState.finalPalette, rState.workW, rState.workH, {
         tol: baseTol,
@@ -6355,7 +6424,9 @@
         antiSeamStroke: $('optAntiSeamStroke').checked,
         adaptiveZoneGrid: rState.pixelZoneGrid,
         zoneTols: zTols,
-        origRgba: rState.originalImageData ? rState.originalImageData.data : null
+        origRgba: rState.originalImageData ? rState.originalImageData.data : null,
+        minSubpathSpan: minSubSpan,
+        minSubpathArea: minSubArea
       });
       rState.refinedSvgString = res.svgStr;
       rState.refinedSvgBytes = getByteSize(res.svgStr);
