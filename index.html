@@ -3375,19 +3375,33 @@
         if (!changed) break;
       }
 
-      // 在线性光空间加权求平均代表色，回转 sRGB 不发灰偏暗
+      // 线性光加权均值 + 主平涂桶锚定：防止边缘混色将高饱和橙/深黑衣服拉偏色相（降低 MAE 与 LUT 翻层）
       const sRL = new Float64Array(kCount), sGL = new Float64Array(kCount), sBL = new Float64Array(kCount), sW = new Float64Array(kCount), sCnt = new Int32Array(kCount);
+      const topBkIdx = new Int32Array(kCount).fill(-1);
+      const topBkWt = new Float64Array(kCount);
       for (let i = 0; i < numB; i++) {
         const k = bAssign[i], b = buckets[i];
         sRL[k] += b.lr * b.weight; sGL[k] += b.lg * b.weight; sBL[k] += b.lb * b.weight;
         sW[k] += b.weight; sCnt[k] += b.count;
+        if (b.weight > topBkWt[k]) { topBkWt[k] = b.weight; topBkIdx[k] = i; }
       }
 
       const palette = [];
       const oldToNew = new Int32Array(kCount).fill(-1);
       for (let k = 0; k < kCount; k++) {
         if (sCnt[k] <= 0 || sW[k] <= 0) continue;
-        const r = linToSrgbByte(sRL[k] / sW[k]), g = linToSrgbByte(sGL[k] / sW[k]), b = linToSrgbByte(sBL[k] / sW[k]);
+        let lr = sRL[k] / sW[k], lg = sGL[k] / sW[k], lb = sBL[k] / sW[k];
+        const tb = topBkIdx[k];
+        if (tb >= 0) {
+          const domRatio = topBkWt[k] / sW[k];
+          if (domRatio >= 0.22) {
+            const alpha = domRatio >= 0.45 ? 0.85 : 0.55;
+            lr = lr * (1 - alpha) + buckets[tb].lr * alpha;
+            lg = lg * (1 - alpha) + buckets[tb].lg * alpha;
+            lb = lb * (1 - alpha) + buckets[tb].lb * alpha;
+          }
+        }
+        const r = linToSrgbByte(lr), g = linToSrgbByte(lg), b = linToSrgbByte(lb);
         oldToNew[k] = palette.length;
         palette.push({ r, g, b, lab: rgbToLab(r, g, b), hex: rgbToHex(r, g, b), count: sCnt[k], excluded: false });
       }
@@ -6019,7 +6033,7 @@
         if (fc >= 0) { finalPalette[fc].count++; totalOpaque++; }
       }
 
-      // 方法 5 / P1-2：有真 LUT 用实测配方，未导入时自动启用零版权 RYBW 5 层光学连续性先验
+      // 方法 5 / P1-2：有真 LUT 用实测配方，未导入时自动聚合同系微差黑/微差白并启用 RYBW 光学连续性先验
       const effLutWeight = state.lut.loaded ? lutWeight : 1.6;
       if (state.lut.loaded) {
         finalPalette.forEach(p => {
@@ -6034,6 +6048,38 @@
           }
         });
       } else {
+        // 未导真 LUT 时聚合同系微差黑（L<26, ΔOK<7.5）与微差白（L>95, ΔOK<4.0），防止单件黑衣裂成多个黄/蓝/红 Voronoi 配方
+        const orderByCnt = finalPalette.map((_, i) => i).filter(i => finalPalette[i].count > 0 && !finalPalette[i].excluded).sort((a, b) => finalPalette[b].count - finalPalette[a].count);
+        const microRemap = new Int32Array(finalPalette.length).map((_, i) => i);
+        const kept = [];
+        for (const idx of orderByCnt) {
+          const p = finalPalette[idx];
+          const L = p.lab[0];
+          let target = -1;
+          if (L < 26 || L > 95) {
+            const threshSq = (L < 26 ? 7.5 : 4.0) ** 2;
+            for (const ki of kept) {
+              const kp = finalPalette[ki];
+              if ((L < 26 && kp.lab[0] < 26) || (L > 95 && kp.lab[0] > 95)) {
+                if (labDistSq(p.lab, kp.lab) < threshSq) { target = ki; break; }
+              }
+            }
+          }
+          if (target >= 0) {
+            microRemap[idx] = target;
+            finalPalette[target].count += p.count;
+            p.count = 0;
+          } else {
+            kept.push(idx);
+          }
+        }
+        if (orderByCnt.length > kept.length) {
+          for (let i = 0; i < finalLabels.length; i++) {
+            const c = finalLabels[i];
+            if (c >= 0) finalLabels[i] = microRemap[c];
+          }
+          for (let i = 0; i < mergeMap.length; i++) mergeMap[i] = microRemap[mergeMap[i]];
+        }
         finalPalette.forEach(p => {
           p.lutRecipe = LuminaLutEngine.estimateRybwRecipe(p.r, p.g, p.b);
         });
