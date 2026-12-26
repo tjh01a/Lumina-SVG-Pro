@@ -3895,7 +3895,7 @@
         origX[i] = x[i] = pts[i][0];
         origY[i] = y[i] = pts[i][1];
       }
-      const maxDrift = 0.46;
+      const maxDrift = 0.58;
       const stepPass = weight => {
         const start = closed ? 0 : 1;
         const end = closed ? n : n - 1;
@@ -3915,8 +3915,8 @@
         }
         x.set(tx); y.set(ty);
       };
-      // Taubin 零收缩平滑 (λ=0.50, μ=-0.53) × 3 轮：消台阶且绝不缩水细线条/瞳孔
-      for (let it = 0; it < 3; it++) {
+      // Taubin 零收缩平滑 (λ=0.50, μ=-0.53) × 6 轮：消除像素台阶并输出长弧顺滑曲线（非闭合端点严格锁定）
+      for (let it = 0; it < 6; it++) {
         stepPass(0.50);
         stepPass(-0.53);
       }
@@ -4829,12 +4829,22 @@
     function applyMajoritySolidify(labels, palette, w, h, level, protectLines = true) {
       if (!labels || !palette || !palette.length || level <= 0 || w < 3 || h < 3) return 0;
       const total = w * h;
-      const radius = level === 1 ? 1 : 2;
-      const passes = level >= 3 ? 2 : 1;
+      const radius = level >= 3 ? 2 : 1;
+      const passes = level === 1 ? 1 : 2;
+      const majThresh = level === 1 ? 0.50 : (level === 2 ? 0.48 : 0.44);
 
-      // 1) 构建骨架/细节保护掩膜：锁定深色线稿 + 任意方向 1~2px 高对比细笔画（文字/五官/高光绝不糊）
+      const isDark = new Uint8Array(palette.length);
+      const isLight = new Uint8Array(palette.length);
+      for (let i = 0; i < palette.length; i++) {
+        const L = palette[i].lab[0];
+        if (L < 42) isDark[i] = 1;
+        else if (L > 80) isLight[i] = 1;
+      }
+
+      // 1) 多色调笔画感知骨架保护：兼容抗锯齿多色黑线与瞳孔高光，绝不误锁孤立 1~2px 碎彩点
       const keep = new Uint8Array(total);
-      const strokeDiffSq = 24 * 24;
+      const strokeDiffSq = 22 * 22;
+      const sameStrokeSq = 18 * 18;
       for (let y = 1; y < h - 1; y++) {
         const row = y * w;
         for (let x = 1; x < w - 1; x++) {
@@ -4842,15 +4852,54 @@
           const c = labels[i];
           if (c < 0 || !palette[c]) continue;
           const pC = palette[c];
-          if (protectLines && pC.lab[0] < 38) { keep[i] = 1; continue; }
           const cL = labels[i - 1], cR = labels[i + 1];
           const cU = labels[i - w], cD = labels[i + w];
-          const hitH = cL >= 0 && cR >= 0 && cL !== c && cR !== c && palette[cL] && palette[cR] &&
-            labDistSq(pC.lab, palette[cL].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cR].lab) >= strokeDiffSq;
-          if (hitH) { keep[i] = 1; continue; }
-          const hitV = cU >= 0 && cD >= 0 && cU !== c && cD !== c && palette[cU] && palette[cD] &&
-            labDistSq(pC.lab, palette[cU].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cD].lab) >= strokeDiffSq;
-          if (hitV) keep[i] = 1;
+
+          if (protectLines && isDark[c]) {
+            // 仅锁真正连通的深色墨线（兼容不同深色色阶，8 邻域至少 2 个深色邻居），孤立黑尘点不锁
+            let dark8 = 0;
+            if (cL >= 0 && isDark[cL]) dark8++;
+            if (cR >= 0 && isDark[cR]) dark8++;
+            if (cU >= 0 && isDark[cU]) dark8++;
+            if (cD >= 0 && isDark[cD]) dark8++;
+            const ul = labels[i - w - 1], ur = labels[i - w + 1], dl = labels[i + w - 1], dr = labels[i + w + 1];
+            if (ul >= 0 && isDark[ul]) dark8++;
+            if (ur >= 0 && isDark[ur]) dark8++;
+            if (dl >= 0 && isDark[dl]) dark8++;
+            if (dr >= 0 && isDark[dr]) dark8++;
+            if (dark8 >= 2) { keep[i] = 1; continue; }
+          }
+
+          // 瞳孔高光/白字细点保护：至少 1 个同类高亮邻居且周围 ≥3 个深色邻居（排除孤立白尘点）
+          if (isLight[c]) {
+            let sameL = 0, darkN = 0;
+            const ul = labels[i - w - 1], ur = labels[i - w + 1], dl = labels[i + w - 1], dr = labels[i + w + 1];
+            if (cL >= 0) { if (isLight[cL]) sameL++; else if (isDark[cL]) darkN++; }
+            if (cR >= 0) { if (isLight[cR]) sameL++; else if (isDark[cR]) darkN++; }
+            if (cU >= 0) { if (isLight[cU]) sameL++; else if (isDark[cU]) darkN++; }
+            if (cD >= 0) { if (isLight[cD]) sameL++; else if (isDark[cD]) darkN++; }
+            if (ul >= 0) { if (isLight[ul]) sameL++; else if (isDark[ul]) darkN++; }
+            if (ur >= 0) { if (isLight[ur]) sameL++; else if (isDark[ur]) darkN++; }
+            if (dl >= 0) { if (isLight[dl]) sameL++; else if (isDark[dl]) darkN++; }
+            if (dr >= 0) { if (isLight[dr]) sameL++; else if (isDark[dr]) darkN++; }
+            if (sameL >= 1 && darkN >= 3) { keep[i] = 1; continue; }
+          }
+
+          // 横向真笔画：左右至少一侧同色系延展，且上下两侧均为高对比异色
+          const hCont = (cL >= 0 && palette[cL] && labDistSq(pC.lab, palette[cL].lab) < sameStrokeSq) ||
+                        (cR >= 0 && palette[cR] && labDistSq(pC.lab, palette[cR].lab) < sameStrokeSq);
+          if (hCont && cU >= 0 && cD >= 0 && palette[cU] && palette[cD] &&
+              labDistSq(pC.lab, palette[cU].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cD].lab) >= strokeDiffSq) {
+            keep[i] = 1; continue;
+          }
+
+          // 纵向真笔画：上下至少一侧同色系延展，且左右两侧均为高对比异色
+          const vCont = (cU >= 0 && palette[cU] && labDistSq(pC.lab, palette[cU].lab) < sameStrokeSq) ||
+                        (cD >= 0 && palette[cD] && labDistSq(pC.lab, palette[cD].lab) < sameStrokeSq);
+          if (vCont && cL >= 0 && cR >= 0 && palette[cL] && palette[cR] &&
+              labDistSq(pC.lab, palette[cL].lab) >= strokeDiffSq && labDistSq(pC.lab, palette[cR].lab) >= strokeDiffSq) {
+            keep[i] = 1;
+          }
         }
       }
 
@@ -4897,7 +4946,7 @@
             for (let m = 0; m < nLen; m++) {
               if (nWts[m] > bestWt) { bestWt = nWts[m]; bestK = nKeys[m]; }
             }
-            if (bestK !== c && bestWt >= totalWt * 0.44) {
+            if (bestK !== c && bestWt >= totalWt * majThresh) {
               tmp[i] = bestK;
               passChanged++;
             }
@@ -4915,11 +4964,14 @@
       return changedTotal;
     }
 
-    function removeSmallIslands(labels, w, h, minAreaPx, palette = null, protectLines = false, lutWeight = 0) {
+    function removeSmallIslands(labels, w, h, minAreaPx, palette = null, protectLines = false, lutWeight = 0, maxPasses = 12) {
       const total = w * h;
       let totalOpaque = 0;
       for (let i = 0; i < total; i++) if (labels[i] >= 0) totalOpaque++;
       if (totalOpaque === 0) return 0;
+
+      const isDark = palette ? new Uint8Array(palette.length) : null;
+      if (palette) for (let i = 0; i < palette.length; i++) if (palette[i].lab[0] < 42) isDark[i] = 1;
 
       const visited = new Uint8Array(total);
       const queue = new Int32Array(total);
@@ -4935,18 +4987,21 @@
         nCnts.push(1);
       };
 
-      for (let pass = 0; pass < 3; pass++) {
+      for (let pass = 0; pass < maxPasses; pass++) {
         visited.fill(0);
         let passRemoved = 0;
         for (let i = 0; i < total; i++) {
           if (visited[i] || labels[i] < 0) continue;
           const col = labels[i];
           let head = 0, tail = 0, borderLen = 0;
+          let minX = i % w, maxX = minX, minY = (i - minX) / w, maxY = minY;
           queue[tail++] = i; visited[i] = 1;
           nKeys.length = 0;
           nCnts.length = 0;
           while (head < tail) {
             const curr = queue[head++], cx = curr % w, cy = (curr - cx) / w;
+            if (cx < minX) minX = cx; else if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy; else if (cy > maxY) maxY = cy;
             if (cx > 0) { const ni = curr - 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
             if (cx < w - 1) { const ni = curr + 1, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
             if (cy > 0) { const ni = curr - w, nc = labels[ni]; if (nc === col) { if (!visited[ni]) { visited[ni] = 1; queue[tail++] = ni; } } else { recordNbr(nc); borderLen++; } }
@@ -4954,8 +5009,9 @@
           }
           if (tail < minAreaPx && tail < totalOpaque && nKeys.length > 0) {
             const cPal = (palette && palette[col]) ? palette[col] : null;
-            // 形状 + 对比度感知：保留细长高对比笔画/文字/发丝，仅吞并紧凑孤立碎点
+            // 形状 + 对比度 + 多色调墨线单向融合：浅墨向深墨（或同亮度低索引）单向合并，杜绝来回互吞与端点削短
             let bestN = nKeys[0], bestScore = -1, bestDOk = 0;
+            let darkBorderCnt = 0, hasDarkNbr = false;
             for (let m = 0; m < nKeys.length; m++) {
               const nc = nKeys[m];
               let score = nCnts[m], dOk = 0;
@@ -4964,17 +5020,28 @@
                 dOk = Math.sqrt(labDistSq(cPal.lab, nPal.lab));
                 const hamming = (lutWeight > 0 && cPal.lutRecipe && nPal.lutRecipe) ? LuminaLutEngine.recipeHamming(cPal.lutRecipe, nPal.lutRecipe) : 0;
                 score = nCnts[m] / (1 + (dOk + hamming * lutWeight) * 0.10);
-                if (cPal.lab[0] > 55 && nPal.lab[0] < 37) score *= 0.35;
+                if (isDark[col] && isDark[nc]) {
+                  hasDarkNbr = true;
+                  const preferDark = (nPal.lab[0] < cPal.lab[0]) || (nPal.lab[0] === cPal.lab[0] && nc < col);
+                  score *= preferDark ? 3.5 : 0.0;
+                } else if (cPal.lab[0] > 55 && nPal.lab[0] < 38) {
+                  score *= 0.30;
+                }
+                if (cPal.lab[0] > 80 && isDark[nc]) darkBorderCnt += nCnts[m];
               } else if (cPal && nc < 0) {
                 score = nCnts[m] * 0.4;
               }
               if (score > bestScore) { bestScore = score; bestN = nc; bestDOk = dOk; }
             }
+            if (cPal && isDark[col] && hasDarkNbr && (bestN < 0 || !isDark[bestN])) continue;
             if (cPal) {
+              const span = Math.max(maxX - minX + 1, maxY - minY + 1);
               const elongation = borderLen / Math.max(1, tail);
-              const isThinHighContrast = tail >= 3 && elongation >= 1.55 && bestDOk >= 24;
-              const isDarkStroke = protectLines && cPal.lab[0] < 37 && tail >= 2 && elongation >= 1.35;
-              if (isThinHighContrast || isDarkStroke) continue;
+              const isThinHighContrast = span >= 7 && tail >= 5 && elongation >= 1.50 && bestDOk >= 22;
+              const bestIsDark = bestN >= 0 && isDark[bestN];
+              const isIsolatedDarkStroke = protectLines && isDark[col] && !bestIsDark && span >= 5 && tail >= 4 && elongation >= 1.25;
+              const isEyeGlint = cPal.lab[0] > 82 && tail >= 4 && darkBorderCnt >= borderLen * 0.70;
+              if (isThinHighContrast || isIsolatedDarkStroke || isEyeGlint) continue;
             }
             for (let k = 0; k < tail; k++) labels[queue[k]] = bestN;
             if (bestN < 0) totalOpaque -= tail;
@@ -5702,9 +5769,9 @@
       if (solidifyLevel > 0) {
         applyMajoritySolidify(finalLabels, finalPalette, w, h, solidifyLevel, protectLines);
         const resRatio = Math.max(w, h) / 1200;
-        const baseMin = solidifyLevel === 1 ? 6 : (solidifyLevel === 2 ? 14 : 26);
-        const minAreaPx = Math.max(2, Math.round(baseMin * resRatio * resRatio));
-        removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines, lutWeight);
+        const baseMin = solidifyLevel === 1 ? 10 : (solidifyLevel === 2 ? 18 : 30);
+        const minAreaPx = Math.max(4, Math.round(baseMin * resRatio * resRatio));
+        removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines, lutWeight, 12);
         // 重算大片化与并岛后的精确色板计数
         for (let i = 0; i < finalPalette.length; i++) finalPalette[i].count = 0;
         totalOpaque = 0;
@@ -5915,9 +5982,11 @@
       const rState = state.r;
       if (!rState.finalLabels) return;
       renderLabelsToCanvas($('canvasRegLive'), rState.finalLabels, rState.finalPalette, rState.workW, rState.workH);
-      const zTols = rState.zones.map(z => getZoneParams(z.strength, rState.workW, rState.workH).arcTol);
+      const solLvl = rState.solidifyLevel | 0;
+      const baseTol = solLvl === 1 ? 0.85 : (solLvl === 2 ? 0.90 : (solLvl >= 3 ? 0.95 : 0.45));
+      const zTols = rState.zones.map(z => Math.max(baseTol, getZoneParams(z.strength, rState.workW, rState.workH).arcTol));
       const res = vectorizeZeroGap(rState.finalLabels, rState.finalPalette, rState.workW, rState.workH, {
-        tol: 0.45,
+        tol: baseTol,
         cornerDeg: 120,
         groupByColor: $('optRegGroupByColor').checked,
         antiSeamStroke: $('optAntiSeamStroke').checked,
@@ -6745,7 +6814,9 @@
 
       $('canvasRegBase').style.display = (hasImg && !isGlobal && m === 'middle') ? 'block' : 'none';
       $('svgRegBaseContainer').style.display = (hasImg && !isGlobal && m === 'middle') ? 'block' : 'none';
-      $('canvasRegLive').style.display = (hasImg && !isGlobal && (m === 'result' || m === 'compare')) ? 'block' : 'none';
+      // SVG 就绪后隐藏底层模糊位图 canvasRegLive（仅拖拽滑条未生成 SVG 时作为实时预览），放大 200% 纯享刀锋矢量
+      const hasRefSvg = Boolean(state.r.refinedSvgString);
+      $('canvasRegLive').style.display = (hasImg && !isGlobal && !hasRefSvg && (m === 'result' || m === 'compare')) ? 'block' : 'none';
       $('svgRegRefinedContainer').style.display = (hasImg && !isGlobal && (m === 'result' || m === 'compare' || m === 'wireframe')) ? 'block' : 'none';
       $('svgRegRefinedContainer').classList.toggle('wireframe', !isGlobal && m === 'wireframe');
       updateOpticalLayerView();
@@ -7350,16 +7421,16 @@
     // Lumina 专版：通用 AI 预修图提示词（适用任意图片 × 中英双语 × 3 种切片场景）
     const LUMINA_AI_PROMPTS = {
       balanced: {
-        zh: '请将这张图片高清重绘并清洗为「适合多材料 3D 打印 5 层叠色（Lumina Studio 2）的硬边平涂矢量插画」。严格保持原图构图、主体造型、核心细节与原有文字（如有）100% 不变。请彻底去除以下所有影响叠色切片的元素：纸张颗粒、噪点、做旧斑驳、半调网点、飞尘碎点、细碎排线阴影、JPEG 压缩伪影、柔和渐变与抗锯齿脏灰边。将所有明暗过渡和色彩区域整理为边界锐利、面积更大且连续完整的纯平实色色块（全图色数控制在 24~36 色以内，相邻色块区分明确）；主要轮廓线保持均匀、干净、连贯不断裂。输出高清、纯平无杂点、无水印的图像。',
-        en: 'Redraw and clean this image into a crisp, hard-edged flat-color vector-style illustration optimized for multi-material 5-layer 3D printing (Lumina Studio 2, RYBW/CMYW). Strictly preserve the original composition, subject shapes, key details, and any existing text 100% unchanged. Completely remove paper grain, noise, distressed textures, halftone dots, dust speckles, fine cross-hatching, JPEG artifacts, soft gradients, and muddy anti-aliasing fringes. Convert all shading and color regions into large, continuous, razor-sharp solid flat color blocks (around 24-36 distinct colors total). Keep main outlines crisp, clean, uniform, and unbroken. High resolution, spotless, no watermark.'
+        zh: '请将这张图片高清重绘并清洗为「适合多材料 3D 打印 5 层叠色（Lumina Studio 2）的硬边平涂矢量插画」。严格保持原图构图、主体造型、核心细节与原有文字（如有）100% 不变。请彻底去除以下所有影响叠色切片的元素：纸张颗粒、噪点、做旧斑驳、半调网点、飞尘碎点、细碎排线阴影、JPEG 压缩伪影、柔和渐变与抗锯齿脏灰边。将所有明暗过渡和色彩区域整理为边界锐利、面积更大且连续完整的纯平实色色块（全图色数控制在 24~36 色以内，相邻色块区分明确）；主要轮廓线保持均匀、干净、连贯不断裂。任何光晕、烟雾、背景气焰与发光边缘一律改为硬边色块，严禁半透明羽化或柔和渐变；将毛绒、织物格纹、细密反光等高频小纹理简化为干净利落的少量硬边几何色块，不要保留写实绒毛噪点。输出高清、纯平无杂点、无水印的图像。',
+        en: 'Redraw and clean this image into a crisp, hard-edged flat-color vector-style illustration optimized for multi-material 5-layer 3D printing (Lumina Studio 2, RYBW/CMYW). Strictly preserve the original composition, subject shapes, key details, and any existing text 100% unchanged. Completely remove paper grain, noise, distressed textures, halftone dots, dust speckles, fine cross-hatching, JPEG artifacts, soft gradients, and muddy anti-aliasing fringes. Convert all shading and color regions into large, continuous, razor-sharp solid flat color blocks (around 24-36 distinct colors total). Keep main outlines crisp, clean, uniform, and unbroken. Convert any glows, smoke, auras, and light edges into hard-edged solid shapes with zero soft feathering or translucent gradients. Simplify high-frequency textures such as fur, fabric plaids, and micro-reflections into a few crisp geometric flat blocks with no realistic fuzzy noise. High resolution, spotless, no watermark.'
       },
       poster: {
-        zh: '请将这张图片彻底「去噪洗净」，重绘为现代干净的「无做旧、零粉尘、硬边平涂色块图」，用于多材料 3D 打印叠色。严格保留原图构图、主体特征、关键纹理和原有文字/标识（如有）。重点清理：100% 删除背景与主体周围的杂色碎点、飞溅颗粒、做旧纸纹、网点、密集碎排线与细小杂斑；将杂乱复杂的背景归纳为少数大块干净流畅的纯平色块；将所有阴影与高光改为利落的 2~3 阶硬边平涂色阶；主轮廓线加实连贯，避免 1px 碎线与孤立小点。输出极度干净、边缘如矢量刀切的高清成图，无水印。',
-        en: 'Clean and restore this image into a spotless, modern, hard-edged flat-color artwork optimized for multi-material 3D printing filament stacking. Strictly preserve exact composition, subject features, key patterns, and any existing text or logos. Crucial cleanup: 100% remove stray color speckles, splatter dust, distressed paper grain, halftone dots, dense cross-hatching, and tiny noise flecks across both background and subject. Consolidate cluttered textured backgrounds into a few large, smooth, solid flat color regions. Convert all shadows and highlights into clean 2-3 step hard-edged flat tones. Make main outlines solid, smooth, and continuous (no fragile 1px fragments or isolated dots). Razor-sharp vector-like edges, high resolution, no watermark.'
+        zh: '请将这张图片彻底「去噪洗净」，重绘为现代干净的「无做旧、零粉尘、硬边平涂色块图」，用于多材料 3D 打印叠色。严格保留原图构图、主体特征、关键纹理和原有文字/标识（如有）。重点清理：100% 删除背景与主体周围的杂色碎点、飞溅颗粒、做旧纸纹、网点、密集碎排线与细小杂斑；将杂乱复杂的背景归纳为少数大块干净流畅的纯平色块；将所有阴影与高光改为利落的 2~3 阶硬边平涂色阶；主轮廓线加实连贯，避免 1px 碎线与孤立小点。任何光晕、烟雾、背景气焰与发光边缘一律改为硬边色块，严禁半透明羽化或柔和渐变；将毛绒、织物格纹、细密反光等高频小纹理简化为干净利落的少量硬边几何色块，不要保留写实绒毛噪点。输出极度干净、边缘如矢量刀切的高清成图，无水印。',
+        en: 'Clean and restore this image into a spotless, modern, hard-edged flat-color artwork optimized for multi-material 3D printing filament stacking. Strictly preserve exact composition, subject features, key patterns, and any existing text or logos. Crucial cleanup: 100% remove stray color speckles, splatter dust, distressed paper grain, halftone dots, dense cross-hatching, and tiny noise flecks across both background and subject. Consolidate cluttered textured backgrounds into a few large, smooth, solid flat color regions. Convert all shadows and highlights into clean 2-3 step hard-edged flat tones. Make main outlines solid, smooth, and continuous (no fragile 1px fragments or isolated dots). Convert any glows, smoke, auras, and light edges into hard-edged solid shapes with zero soft feathering or translucent gradients. Simplify high-frequency textures such as fur, fabric plaids, and micro-reflections into a few crisp geometric flat blocks with no realistic fuzzy noise. Razor-sharp vector-like edges, high resolution, no watermark.'
       },
       bold: {
-        zh: '请将这张图片高度提炼重绘为「极简大色块丝网印刷风格」（全图严格控制在 16~24 种高区分度纯平实色），专为 FDM 0.4mm 喷嘴 3D 打印叠色优化。严格保留主体轮廓、辨识度与原有核心文字（如有），大胆删减繁琐细碎的背景纹理、微小装饰与全部噪点颗粒；将碎小的渐变、阴影和纹理全部合并为整片、宽大、连续的纯平色块；适度加粗关键轮廓线与细小笔画，确保没有过细断线和打不出来的孤立小点。零渐变、零网点、零做旧、边缘锋利清晰，无水印。',
-        en: 'Stylize and simplify this image into a bold minimalist screen-print flat-color illustration using strictly 16-24 distinct solid flat colors, optimized for 0.4mm nozzle FDM 3D printing filament stacking. Preserve subject silhouette, recognizability, and any core text while boldly simplifying busy background textures, tiny ornaments, and removing all grain, noise, and halftones. Merge fragmented shading and textures into large, wide, solid, continuous flat color shapes. Slightly thicken key outlines and thin strokes so there are no fragile 1px lines or unprintable tiny dots. Zero gradients, zero speckles, razor-sharp edges, no watermark.'
+        zh: '请将这张图片高度提炼重绘为「极简大色块丝网印刷风格」（全图严格控制在 16~24 种高区分度纯平实色），专为 FDM 0.4mm 喷嘴 3D 打印叠色优化。严格保留主体轮廓、辨识度与原有核心文字（如有），大胆删减繁琐细碎的背景纹理、微小装饰与全部噪点颗粒；将碎小的渐变、阴影和纹理全部合并为整片、宽大、连续的纯平色块；适度加粗关键轮廓线与细小笔画，确保没有过细断线和打不出来的孤立小点。任何光晕、烟雾、背景气焰与发光边缘一律改为硬边色块，严禁半透明羽化或柔和渐变；将毛绒、织物格纹、细密反光等高频小纹理简化为干净利落的少量硬边几何色块。零渐变、零网点、零做旧、边缘锋利清晰，无水印。',
+        en: 'Stylize and simplify this image into a bold minimalist screen-print flat-color illustration using strictly 16-24 distinct solid flat colors, optimized for 0.4mm nozzle FDM 3D printing filament stacking. Preserve subject silhouette, recognizability, and any core text while boldly simplifying busy background textures, tiny ornaments, and removing all grain, noise, and halftones. Merge fragmented shading and textures into large, wide, solid, continuous flat color shapes. Slightly thicken key outlines and thin strokes so there are no fragile 1px lines or unprintable tiny dots. Convert any glows, smoke, auras, and light edges into hard-edged solid shapes with zero soft feathering or translucent gradients. Simplify high-frequency textures such as fur, fabric plaids, and micro-reflections into crisp geometric flat blocks. Zero gradients, zero speckles, razor-sharp edges, no watermark.'
       }
     };
     let luminaPromptLang = 'zh';
