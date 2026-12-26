@@ -2268,6 +2268,44 @@
             </div>
           </section>
 
+          <!-- 5 · Lumina 真·LUT 叠色感知（导入本机 .npy / lumina_lut.json） -->
+          <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#EEF2FF 0%,#FFFFFF 100%); border-color:rgba(79,70,229,0.28);">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge" style="background:var(--accent-indigo);">5</span>Lumina 真·LUT 叠色感知</div>
+              <span class="step-meta" id="lutMetaText">未加载</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-xs btn-primary" id="btnImportLut" style="flex:1;">📂 导入 .npy / lumina_lut.json</button>
+              <button type="button" class="btn btn-xs" id="btnClearLut" style="display:none;">清除</button>
+              <input type="file" id="lutFileInput" accept=".json,.npy" style="display:none;" />
+            </div>
+            <div id="lutControlsBox" style="display:none; flex-direction:column; gap:7px;">
+              <div class="toggle-row" title="合并颜色与吞并散点时，优先选共享最多光学层的配方">
+                <span>LUT 配方感知合并（稳层去雪花）</span>
+                <label class="switch"><input type="checkbox" id="optLutAware" checked /><span class="switch-track"></span></label>
+              </div>
+              <div class="toggle-row" title="将导出 SVG 色值直接吸附到 LUT 实测可打印 RGB">
+                <span>色值吸附到 LUT 实测 RGB</span>
+                <label class="switch"><input type="checkbox" id="optLutSnapRgb" checked /><span class="switch-track"></span></label>
+              </div>
+              <div class="ctrl-row" style="gap:3px;">
+                <div class="ctrl-label"><span class="ctrl-name">配方连续度权重</span><span class="ctrl-val tabular" id="valLutWeight">4.5</span></div>
+                <input type="range" class="std-range" id="rngLutWeight" min="0" max="12" step="0.5" value="4.5" />
+              </div>
+              <div class="field-mini">
+                <label>单层光学切片预览（导入 Lumina 前直看）</label>
+                <div id="lutLayerBar" style="display:grid; grid-template-columns:repeat(6,1fr); gap:4px;">
+                  <button type="button" class="pill-opt active" data-layer="-1">合成</button>
+                  <button type="button" class="pill-opt" data-layer="0">L1</button>
+                  <button type="button" class="pill-opt" data-layer="1">L2</button>
+                  <button type="button" class="pill-opt" data-layer="2">L3</button>
+                  <button type="button" class="pill-opt" data-layer="3">L4</button>
+                  <button type="button" class="pill-opt" data-layer="4">L5</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <!-- 全局保护选项 -->
           <section class="step-card" style="gap:8px;">
             <div class="toggle-row">
@@ -2411,6 +2449,8 @@
             <canvas id="canvasRegLive" style="display:none;"></canvas>
             <div class="svg-container" id="svgRegRefinedContainer" style="display:none;"></div>
             <div class="svg-container" id="svgRegBaseContainer" style="display:none;"></div>
+            <!-- 方法 5：Lumina 单层光学切片预览叠加层 -->
+            <canvas id="canvasOpticalLayer" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; z-index:9; pointer-events:none; image-rendering:pixelated;"></canvas>
 
             <!-- 激光扫描光束 -->
             <div class="laser-sweep" id="laserSweep"></div>
@@ -2864,6 +2904,20 @@
       zenMode: false,
       peekingOriginal: false,
 
+      // 方法 5：Lumina 真·LUT 叠色感知状态
+      lut: {
+        loaded: false,
+        name: '',
+        colorMode: '',
+        layers: 5,
+        layerOrder: 'Top2Bottom',
+        layerHexes: {},
+        entries: [],
+        cache: new Map(),
+        activeLayer: -1,
+        weight: 4.5
+      },
+
       // 全局智绘引擎状态
       g: {
         ready: false,
@@ -2931,6 +2985,159 @@
     };
 
     // ==================== 通用工具函数 ====================
+    // ==================== 方法 5：Lumina 真·LUT 解析与配方感知引擎（零依赖支持 .npy + lumina_lut.json） ====================
+    const LuminaLutEngine = (() => {
+      const DEFAULT_RYBW = { White: '#FFFFFF', Red: '#DC143C', Yellow: '#FFE600', Blue: '#0064F0' };
+      const DEFAULT_CMYW = { White: '#FFFFFF', Cyan: '#00B4D8', Magenta: '#E11D84', Yellow: '#FFE600' };
+
+      function recipeHamming(rA, rB) {
+        if (!rA || !rB) return 0;
+        const len = Math.min(rA.length, rB.length);
+        let diff = 0;
+        for (let i = 0; i < len; i++) if (rA[i] !== rB[i]) diff++;
+        return diff;
+      }
+
+      function buildEntry(rgb, recipe, idx) {
+        const r = rgb[0] | 0, g = rgb[1] | 0, b = rgb[2] | 0;
+        return { idx, r, g, b, hex: rgbToHex(r, g, b), lab: rgbToLab(r, g, b), recipe };
+      }
+
+      function parseJson(text, fileName) {
+        const j = JSON.parse(text);
+        const rawEntries = Array.isArray(j.entries) ? j.entries : [];
+        if (!rawEntries.length) throw new Error('lumina_lut.json 缺少有效的 entries 数组');
+        const layerHexes = {};
+        if (j.palette && typeof j.palette === 'object') {
+          for (const [k, v] of Object.entries(j.palette)) {
+            if (v && v.hex_color) layerHexes[k] = String(v.hex_color).toUpperCase();
+          }
+        }
+        const entries = rawEntries.map((e, idx) => {
+          const rgb = Array.isArray(e.rgb) ? e.rgb : (() => {
+            const c = hexToRgb(e.hex || '#FFFFFF');
+            return [c.r, c.g, c.b];
+          })();
+          const recipe = Array.isArray(e.recipe) ? e.recipe.map(String) : null;
+          return buildEntry(rgb, recipe, idx);
+        });
+        const layers = Number(j.max_color_layers) || (entries[0].recipe ? entries[0].recipe.length : 5);
+        const label = [j.manufacturer, j.type, j.color_mode].filter(Boolean).join(' · ') || fileName;
+        return {
+          loaded: true,
+          name: label,
+          colorMode: j.color_mode || '',
+          layers,
+          layerOrder: j.layer_order || 'Top2Bottom',
+          layerHexes,
+          entries,
+          cache: new Map()
+        };
+      }
+
+      function parseNpy(arrayBuffer, fileName) {
+        const view = new DataView(arrayBuffer);
+        const bytes = new Uint8Array(arrayBuffer);
+        if (bytes.length < 16 || bytes[0] !== 0x93 || bytes[1] !== 0x4E || bytes[2] !== 0x55 || bytes[3] !== 0x4D || bytes[4] !== 0x50 || bytes[5] !== 0x59) {
+          throw new Error('不是有效的 NumPy (.npy) 文件');
+        }
+        const major = bytes[6];
+        let headerLen = 0, dataOffset = 0;
+        if (major === 1) {
+          headerLen = view.getUint16(8, true);
+          dataOffset = 10 + headerLen;
+        } else if (major === 2 || major === 3) {
+          headerLen = view.getUint32(8, true);
+          dataOffset = 12 + headerLen;
+        } else {
+          throw new Error('不支持的 NPY 版本: ' + major);
+        }
+        let headerText = '';
+        for (let i = major === 1 ? 10 : 12; i < dataOffset; i++) headerText += String.fromCharCode(bytes[i]);
+        if (!/['"]descr['"]\s*:\s*['"]\|u1['"]/.test(headerText)) {
+          throw new Error('仅支持 uint8 (|u1) RGB 格式的 LUT .npy 文件');
+        }
+        const shapeMatch = /['"]shape['"]\s*:\s*\(([^)]*)\)/.exec(headerText);
+        if (!shapeMatch) throw new Error('无法解析 NPY shape');
+        const dims = shapeMatch[1].split(',').map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n) && n > 0);
+        if (dims[dims.length - 1] !== 3) throw new Error('NPY 最后一维必须为 3 (RGB)');
+        const totalEntries = dims.slice(0, -1).reduce((a, b) => a * b, 1);
+        const needed = totalEntries * 3;
+        if (bytes.length < dataOffset + needed) throw new Error('NPY 数据长度不足');
+
+        const isCmyw = /CMYW/i.test(fileName);
+        const canInfer4C5L = totalEntries === 1024;
+        const chNames = isCmyw ? ['White', 'Cyan', 'Magenta', 'Yellow'] : ['White', 'Red', 'Yellow', 'Blue'];
+        const layerHexes = isCmyw ? { ...DEFAULT_CMYW } : { ...DEFAULT_RYBW };
+
+        const entries = new Array(totalEntries);
+        for (let i = 0; i < totalEntries; i++) {
+          const p = dataOffset + i * 3;
+          let recipe = null;
+          if (canInfer4C5L) {
+            // Lumina 4色5层严格按 4 进制 Top2Bottom 编号
+            let x = i;
+            recipe = new Array(5);
+            for (let l = 4; l >= 0; l--) { recipe[l] = chNames[x & 3]; x >>= 2; }
+          }
+          entries[i] = buildEntry([bytes[p], bytes[p + 1], bytes[p + 2]], recipe, i);
+        }
+        return {
+          loaded: true,
+          name: fileName.replace(/\.npy$/i, ''),
+          colorMode: canInfer4C5L ? (isCmyw ? '4-Color (CMYW)' : '4-Color (RYBW)') : `${totalEntries}色 LUT`,
+          layers: canInfer4C5L ? 5 : 0,
+          layerOrder: 'Top2Bottom',
+          layerHexes,
+          entries,
+          cache: new Map()
+        };
+      }
+
+      function matchRgb(lut, r, g, b) {
+        if (!lut || !lut.loaded || !lut.entries.length) return null;
+        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        const hit = lut.cache.get(key);
+        if (hit) return hit;
+        const targetLab = rgbToLab(r, g, b);
+        let best = lut.entries[0], bestD = Infinity;
+        for (let i = 0; i < lut.entries.length; i++) {
+          const e = lut.entries[i];
+          const d = labDistSq(targetLab, e.lab);
+          if (d < bestD) { bestD = d; best = e; }
+        }
+        lut.cache.set(key, best);
+        return best;
+      }
+
+      function renderLayerToCanvas(canvasEl, labels, palette, w, h, lut, layerIdx) {
+        if (!canvasEl || !labels || !palette || !lut || !lut.loaded || layerIdx < 0) return;
+        if (canvasEl.width !== w || canvasEl.height !== h) { canvasEl.width = w; canvasEl.height = h; }
+        const ctx = canvasEl.getContext('2d');
+        const img = ctx.createImageData(w, h);
+        const d = img.data;
+        const layerRgb = palette.map(p => {
+          const rec = p.lutRecipe;
+          if (!rec || !rec[layerIdx]) return [p.r, p.g, p.b];
+          const hex = lut.layerHexes[rec[layerIdx]] || '#CCCCCC';
+          const c = hexToRgb(hex);
+          return [c.r, c.g, c.b];
+        });
+        for (let i = 0; i < labels.length; i++) {
+          const lbl = labels[i], p4 = i * 4;
+          if (lbl < 0 || !palette[lbl] || palette[lbl].excluded) {
+            d[p4] = 255; d[p4 + 1] = 255; d[p4 + 2] = 255; d[p4 + 3] = 0;
+          } else {
+            const c = layerRgb[lbl];
+            d[p4] = c[0]; d[p4 + 1] = c[1]; d[p4 + 2] = c[2]; d[p4 + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+
+      return { parseJson, parseNpy, matchRgb, recipeHamming, renderLayerToCanvas };
+    })();
+
     const _utf8Encoder = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
     function getByteSize(str) {
       if (!str) return 0;
@@ -4651,7 +4858,7 @@
       return changedTotal;
     }
 
-    function removeSmallIslands(labels, w, h, minAreaPx, palette = null, protectLines = false) {
+    function removeSmallIslands(labels, w, h, minAreaPx, palette = null, protectLines = false, lutWeight = 0) {
       const total = w * h;
       let totalOpaque = 0;
       for (let i = 0; i < total; i++) if (labels[i] >= 0) totalOpaque++;
@@ -4698,7 +4905,8 @@
               if (cPal && nc >= 0 && palette[nc]) {
                 const nPal = palette[nc];
                 dOk = Math.sqrt(labDistSq(cPal.lab, nPal.lab));
-                score = nCnts[m] / (1 + dOk * 0.10);
+                const hamming = (lutWeight > 0 && cPal.lutRecipe && nPal.lutRecipe) ? LuminaLutEngine.recipeHamming(cPal.lutRecipe, nPal.lutRecipe) : 0;
+                score = nCnts[m] / (1 + (dOk + hamming * lutWeight) * 0.10);
                 if (cPal.lab[0] > 55 && nPal.lab[0] < 37) score *= 0.35;
               } else if (cPal && nc < 0) {
                 score = nCnts[m] * 0.4;
@@ -5157,6 +5365,9 @@
       const solidifyLevel = rState.solidifyLevel | 0;
       const globalColorCap = parseInt($('regGlobalColorCap')?.value ?? rState.globalColorCap ?? 0, 10) || 0;
       rState.globalColorCap = globalColorCap;
+      const lutOn = Boolean(state.lut.loaded && ($('optLutAware') ? $('optLutAware').checked : true));
+      const lutSnapRgb = Boolean(lutOn && ($('optLutSnapRgb') ? $('optLutSnapRgb').checked : true));
+      const lutWeight = lutOn ? (parseFloat($('rngLutWeight')?.value ?? state.lut.weight ?? 4.5) || 0) : 0;
       const r2z = rState.regionToZoneId;
       const zParams = rState.zones.map(z => getZoneParams(z.strength, w, h));
 
@@ -5377,7 +5588,22 @@
         if (fc >= 0) { finalPalette[fc].count++; totalOpaque++; }
       }
 
-      // ===== 方法 2：全局色数硬上限（迭代合并最小占比多余色，绝不出现 320 色炸层） =====
+      // 方法 5：将所有最终色板映射到真实 Lumina LUT 可打印色与 5 层配方
+      if (state.lut.loaded) {
+        finalPalette.forEach(p => {
+          const m = LuminaLutEngine.matchRgb(state.lut, p.r, p.g, p.b);
+          if (!m) return;
+          p.lutIdx = m.idx;
+          p.lutRecipe = m.recipe;
+          if (lutSnapRgb) {
+            p.r = m.r; p.g = m.g; p.b = m.b;
+            p.hex = m.hex;
+            p.lab = m.lab;
+          }
+        });
+      }
+
+      // ===== 方法 2：全局色数硬上限（迭代合并最小占比多余色；若启用 LUT 则优先并入共享层数最多的色） =====
       if (globalColorCap > 0) {
         const alive = finalPalette.map(p => p.count > 0 && !p.excluded);
         let activeCnt = 0;
@@ -5391,11 +5617,14 @@
               if (finalPalette[i].count < smCnt) { smCnt = finalPalette[i].count; smIdx = i; }
             }
             if (smIdx === -1) break;
-            let bestT = -1, bestD = Infinity;
+            let bestT = -1, bestCost = Infinity;
             for (let i = 0; i < finalPalette.length; i++) {
               if (!alive[i] || i === smIdx) continue;
-              const d = labDistSq(finalPalette[smIdx].lab, finalPalette[i].lab);
-              if (d < bestD) { bestD = d; bestT = i; }
+              const dOk = Math.sqrt(labDistSq(finalPalette[smIdx].lab, finalPalette[i].lab));
+              const ham = (lutWeight > 0 && finalPalette[smIdx].lutRecipe && finalPalette[i].lutRecipe)
+                ? LuminaLutEngine.recipeHamming(finalPalette[smIdx].lutRecipe, finalPalette[i].lutRecipe) : 0;
+              const cost = dOk + ham * lutWeight;
+              if (cost < bestCost) { bestCost = cost; bestT = i; }
             }
             if (bestT === -1) break;
             finalPalette[bestT].count += finalPalette[smIdx].count;
@@ -5412,13 +5641,13 @@
         }
       }
 
-      // ===== 方法 1 & 3：骨架保护多数投票大片化 + 形状感知碎点并岛 =====
+      // ===== 方法 1 & 3：骨架保护多数投票大片化 + 形状感知碎点并岛（叠加 LUT 配方连续度权重） =====
       if (solidifyLevel > 0) {
         applyMajoritySolidify(finalLabels, finalPalette, w, h, solidifyLevel, protectLines);
         const resRatio = Math.max(w, h) / 1200;
         const baseMin = solidifyLevel === 1 ? 6 : (solidifyLevel === 2 ? 14 : 26);
         const minAreaPx = Math.max(2, Math.round(baseMin * resRatio * resRatio));
-        removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines);
+        removeSmallIslands(finalLabels, w, h, minAreaPx, finalPalette, protectLines, lutWeight);
         // 重算大片化与并岛后的精确色板计数
         for (let i = 0; i < finalPalette.length; i++) finalPalette[i].count = 0;
         totalOpaque = 0;
@@ -5642,6 +5871,7 @@
       rState.refinedSvgBytes = getByteSize(res.svgStr);
       rState.refinedPathCount = res.pathCount;
       $('svgRegRefinedContainer').innerHTML = rState.refinedSvgString;
+      updateOpticalLayerView();
 
       renderRegPalettePanel();
       if (state.activeFeature === 'regional') {
@@ -6449,6 +6679,7 @@
       $('canvasRegLive').style.display = (hasImg && !isGlobal && (m === 'result' || m === 'compare')) ? 'block' : 'none';
       $('svgRegRefinedContainer').style.display = (hasImg && !isGlobal && (m === 'result' || m === 'compare' || m === 'wireframe')) ? 'block' : 'none';
       $('svgRegRefinedContainer').classList.toggle('wireframe', !isGlobal && m === 'wireframe');
+      updateOpticalLayerView();
 
       const isCmp = hasImg && m === 'compare';
       $('compareClip').style.display = isCmp ? 'block' : 'none';
@@ -7021,6 +7252,84 @@
     });
     $('optSnapBasePalette')?.addEventListener('change', () => {
       if (state.r.ready) runRegionalRefinement(true);
+    });
+
+    // 方法 5：Lumina LUT 导入、单层光学预览与交互
+    function updateOpticalLayerView() {
+      const cv = $('canvasOpticalLayer');
+      if (!cv) return;
+      const show = state.activeFeature === 'regional' && state.r.ready && state.lut.loaded && state.lut.activeLayer >= 0 && !state.peekingOriginal;
+      cv.style.display = show ? 'block' : 'none';
+      if (!show) return;
+      LuminaLutEngine.renderLayerToCanvas(cv, state.r.finalLabels, state.r.finalPalette, state.r.workW, state.r.workH, state.lut, state.lut.activeLayer);
+    }
+
+    function syncLutUI() {
+      const lut = state.lut;
+      if ($('lutMetaText')) {
+        $('lutMetaText').textContent = lut.loaded ? `${lut.name} · ${lut.entries.length}色` : '未加载';
+      }
+      if ($('btnClearLut')) $('btnClearLut').style.display = lut.loaded ? 'inline-flex' : 'none';
+      if ($('lutControlsBox')) $('lutControlsBox').style.display = lut.loaded ? 'flex' : 'none';
+      $('lutLayerBar')?.querySelectorAll('[data-layer]').forEach(btn => {
+        const idx = parseInt(btn.dataset.layer, 10);
+        btn.style.display = (idx === -1 || idx < lut.layers) ? 'inline-flex' : 'none';
+        btn.classList.toggle('active', idx === lut.activeLayer);
+      });
+      if ($('valLutWeight')) $('valLutWeight').textContent = parseFloat($('rngLutWeight')?.value ?? lut.weight ?? 4.5).toFixed(1);
+    }
+
+    $('btnImportLut')?.addEventListener('click', () => $('lutFileInput')?.click());
+    $('lutFileInput')?.addEventListener('change', async e => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        let parsed;
+        if (/\.npy$/i.test(file.name)) {
+          const buf = await file.arrayBuffer();
+          parsed = LuminaLutEngine.parseNpy(buf, file.name);
+        } else {
+          const text = await file.text();
+          parsed = LuminaLutEngine.parseJson(text, file.name);
+        }
+        state.lut = { ...parsed, activeLayer: -1, weight: parseFloat($('rngLutWeight')?.value ?? 4.5) || 4.5 };
+        syncLutUI();
+        showToast(`已加载 LUT：${parsed.name}（${parsed.entries.length} 配方 · ${parsed.layers} 层）`, 'success');
+        if (state.r.ready) runRegionalRefinement(true);
+      } catch (err) {
+        console.error(err);
+        showToast('LUT 导入失败：' + (err?.message || err));
+      }
+    });
+    $('btnClearLut')?.addEventListener('click', () => {
+      state.lut = { loaded: false, name: '', colorMode: '', layers: 5, layerOrder: 'Top2Bottom', layerHexes: {}, entries: [], cache: new Map(), activeLayer: -1, weight: 4.5 };
+      syncLutUI();
+      updateOpticalLayerView();
+      showToast('已清除 LUT 叠色感知');
+      if (state.r.ready) runRegionalRefinement(true);
+    });
+    ['optLutAware', 'optLutSnapRgb'].forEach(id => {
+      $(id)?.addEventListener('change', () => { if (state.r.ready && state.lut.loaded) runRegionalRefinement(true); });
+    });
+    $('rngLutWeight')?.addEventListener('input', e => {
+      state.lut.weight = parseFloat(e.target.value) || 0;
+      if ($('valLutWeight')) $('valLutWeight').textContent = state.lut.weight.toFixed(1);
+      updateRangeTracks();
+      if (state.r.ready && state.lut.loaded) {
+        clearTimeout(state.r.svgDebounceTimer);
+        state.r.svgDebounceTimer = setTimeout(() => runRegionalRefinement(true), 120);
+      }
+    });
+    $('lutLayerBar')?.addEventListener('click', e => {
+      const btn = e.target.closest('[data-layer]');
+      if (!btn || !state.lut.loaded) return;
+      state.lut.activeLayer = parseInt(btn.dataset.layer, 10);
+      syncLutUI();
+      updateOpticalLayerView();
+      if (state.lut.activeLayer >= 0) {
+        showToast(`正在预览：光学层 ${state.lut.activeLayer + 1} / ${state.lut.layers} (${state.lut.layerOrder})`);
+      }
     });
 
     ['optRegProtectLines', 'optUnifyCross', 'optRegGroupByColor', 'optAntiSeamStroke'].forEach(id => {
