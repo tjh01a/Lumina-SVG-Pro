@@ -1363,7 +1363,7 @@
 
     /* 色卡 */
     .color-card {
-      position: relative; display: flex; align-items: center; gap: 9px;
+      position: relative; display: flex; align-items: center; gap: 9px; flex-shrink: 0; min-height: 46px;
       padding: 7.5px 9.5px; background: var(--bg-surface);
       border: 1px solid var(--border-hairline); border-radius: 11px; overflow: hidden;
       transition: all 0.2s var(--ease-snappy);
@@ -1762,7 +1762,7 @@
       </div>
       <div class="brand-meta">
         <span class="brand-title">Lumina SVG 工坊</span>
-        <span class="brand-badge"><span class="pulse-dot"></span>PRO · 双擎合一</span>
+        <span class="brand-badge"><span class="pulse-dot"></span>PRO · 三擎合一</span>
       </div>
     </div>
 
@@ -1778,6 +1778,11 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
         区域精修
         <span class="feature-tag">RAG 分区</span>
+      </button>
+      <button class="seg-btn" data-feature="lumina">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
+        Lumina 专版
+        <span class="feature-tag">5层叠色</span>
       </button>
     </div>
 
@@ -2239,10 +2244,55 @@
             </div>
           </section>
 
+          <!-- 全局保护选项 -->
+          <section class="step-card" style="gap:8px;">
+            <div class="toggle-row">
+              <span>护线模式（防细黑线稿被吞并）</span>
+              <label class="switch"><input type="checkbox" id="optRegProtectLines" checked /><span class="switch-track"></span></label>
+            </div>
+            <div class="toggle-row">
+              <span>跨区相近色统一（精简全局色板）</span>
+              <label class="switch"><input type="checkbox" id="optUnifyCross" checked /><span class="switch-track"></span></label>
+            </div>
+            <div class="toggle-row">
+              <span>按颜色分组 &lt;g&gt;（Lumina 推荐）</span>
+              <label class="switch"><input type="checkbox" id="optRegGroupByColor" checked /><span class="switch-track"></span></label>
+            </div>
+            <div class="toggle-row" title="在浏览器直接打开高密度 SVG 时防止抗锯齿白缝泛白">
+              <span>导出防白缝微描边（网页直开不发白）</span>
+              <label class="switch"><input type="checkbox" id="optAntiSeamStroke" /><span class="switch-track"></span></label>
+            </div>
+          </section>
+          <button type="button" class="btn btn-xs" id="btnJumpToLumina" style="width:100%; border-color:rgba(79,70,229,0.3); color:var(--accent-indigo); background:linear-gradient(180deg,#EEF2FF 0%,#FFFFFF 100%); font-weight:700;">
+            🎯 去「Lumina 专版」开启大片化消雪花 / 真·LUT 预览 →
+          </button>
+        </div>
+
+        <!-- ==================== ENGINE C：Lumina 专版（5层叠色独立板块） ==================== -->
+        <div class="mode-pane" id="paneLumina" style="display:none;">
+          <!-- 切片体检 + 一键甜点预设 -->
+          <section class="step-card" style="gap:9px; background:linear-gradient(180deg,#F5F3FF 0%,#FFFFFF 100%); border-color:rgba(79,70,229,0.28);">
+            <div class="step-head">
+              <div class="step-label"><span class="step-badge" style="background:linear-gradient(135deg,#4F46E5,#06B6D4);">★</span>Lumina 5层叠色体检</div>
+              <span class="step-meta" id="luminaHealthBadge">待生成</span>
+            </div>
+            <div id="luminaHealthSummary" style="font-size:11.2px; color:var(--ink-secondary); background:var(--bg-surface); border:1px solid var(--border-hairline); border-radius:9px; padding:7px 9px; line-height:1.45;">
+              导入图片进入第 3 步后，自动评估色数、路径数与导出体积，适配 Lumina Studio 2 叠色切片秒开。
+            </div>
+            <div class="field-mini">
+              <label>一键 3D 打印甜点预设</label>
+              <div class="grid-3" id="luminaPresetPills">
+                <button type="button" class="pill-opt" data-lpreset="fine" title="轻度 3×3 大片化 + 48 色硬上限">精细 48色</button>
+                <button type="button" class="pill-opt" data-lpreset="balanced" title="中度 5×5 大片化 + 32 色硬上限（推荐）">平衡 32色</button>
+                <button type="button" class="pill-opt" data-lpreset="ultra" title="强力 5×5×2 大片化 + 24 色硬上限">极净 24色</button>
+              </div>
+            </div>
+          </section>
+
           <!-- 3D 打印大片化（护线消雪花 + 全局色数硬上限） -->
           <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#F0FDF4 0%,#FFFFFF 100%); border-color:rgba(5,150,105,0.28);">
             <div class="step-head">
-              <div class="step-label"><span class="step-badge" style="background:var(--emerald);">4</span>3D 打印大片化（消雪花）</div>
+              <div class="step-label"><span class="step-badge" style="background:var(--emerald);">1</span>3D 打印大片化（消雪花）</div>
               <span class="step-meta" id="solidifyMeta">轻 · 48色上限</span>
             </div>
             <div class="grid-4" id="regSolidifyPills">
@@ -2262,22 +2312,25 @@
                 <option value="16">最多 16 色（丝网海报）</option>
               </select>
             </div>
-            <div class="toggle-row" title="合并时吸附回底稿原色，杜绝 9 个区域各自平均造出 320 个微差色">
+            <div class="toggle-row" title="合并时吸附回底稿原色，杜绝多区各自平均造出几百个微差色">
               <span>禁止造新色（防 320 色炸雪花）</span>
               <label class="switch"><input type="checkbox" id="optSnapBasePalette" checked /><span class="switch-track"></span></label>
             </div>
           </section>
 
-          <!-- 5 · Lumina 真·LUT 叠色感知（导入本机 .npy / lumina_lut.json） -->
+          <!-- Lumina 真·LUT 叠色感知（导入本机 .npy / lumina_lut.json） -->
           <section class="step-card" style="gap:8px; background:linear-gradient(180deg,#EEF2FF 0%,#FFFFFF 100%); border-color:rgba(79,70,229,0.28);">
             <div class="step-head">
-              <div class="step-label"><span class="step-badge" style="background:var(--accent-indigo);">5</span>Lumina 真·LUT 叠色感知</div>
+              <div class="step-label"><span class="step-badge" style="background:var(--accent-indigo);">2</span>Lumina 真·LUT 叠色感知</div>
               <span class="step-meta" id="lutMetaText">未加载</span>
             </div>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-xs btn-primary" id="btnImportLut" style="flex:1;">📂 导入 .npy / lumina_lut.json</button>
               <button type="button" class="btn btn-xs" id="btnClearLut" style="display:none;">清除</button>
               <input type="file" id="lutFileInput" accept=".json,.npy" style="display:none;" />
+            </div>
+            <div style="font-size:10.3px; color:var(--ink-muted); line-height:1.38;">
+              支持 Lumina Studio 2 开源格式 <code>lumina_lut.json</code> 与 <code>.npy</code>（本机位于 <code>lut-preset/</code> 目录）。导入后可直看 5 层切片并稳层合并。
             </div>
             <div id="lutControlsBox" style="display:none; flex-direction:column; gap:7px;">
               <div class="toggle-row" title="合并颜色与吞并散点时，优先选共享最多光学层的配方">
@@ -2306,25 +2359,9 @@
             </div>
           </section>
 
-          <!-- 全局保护选项 -->
-          <section class="step-card" style="gap:8px;">
-            <div class="toggle-row">
-              <span>护线模式（防细黑线稿被吞并）</span>
-              <label class="switch"><input type="checkbox" id="optRegProtectLines" checked /><span class="switch-track"></span></label>
-            </div>
-            <div class="toggle-row">
-              <span>跨区相近色统一（精简全局色板）</span>
-              <label class="switch"><input type="checkbox" id="optUnifyCross" checked /><span class="switch-track"></span></label>
-            </div>
-            <div class="toggle-row">
-              <span>按颜色分组 &lt;g&gt;（Lumina 推荐）</span>
-              <label class="switch"><input type="checkbox" id="optRegGroupByColor" checked /><span class="switch-track"></span></label>
-            </div>
-            <div class="toggle-row" title="在浏览器直接打开高密度 SVG 时防止抗锯齿白缝泛白">
-              <span>导出防白缝微描边（网页直开不发白）</span>
-              <label class="switch"><input type="checkbox" id="optAntiSeamStroke" /><span class="switch-track"></span></label>
-            </div>
-          </section>
+          <button type="button" class="btn btn-xs" id="btnLuminaGotoRegional" style="width:100%;">
+            🧩 需要局部不同强度？去「区域精修」单独拉各区滑条 →
+          </button>
         </div>
           </div></div></div>
         </section>
@@ -5810,12 +5847,12 @@
         rState.ready = true;
         [$('btnAllZero'), $('btnAutoTune'), $('btnAllMax')].forEach(b => b.disabled = false);
 
-        if (state.activeFeature === 'regional') {
+        if (state.activeFeature !== 'global') {
           syncStageDimensions();
           updateCompareLeftCanvas();
         }
         await runRegionalRefinement(true);
-        if (state.activeFeature === 'regional') triggerLaserSweep();
+        if (state.activeFeature !== 'global') triggerLaserSweep();
       } catch (err) {
         console.error(err);
         showToast('区域底稿构建失败：' + err.message);
@@ -5830,7 +5867,7 @@
       solveRegionalVectorGraph();
       renderLabelsToCanvas($('canvasRegLive'), rState.finalLabels, rState.finalPalette, rState.workW, rState.workH);
 
-      if (state.activeFeature === 'regional' && (state.viewMode === 'result' || state.viewMode === 'compare')) {
+      if (state.activeFeature !== 'global' && (state.viewMode === 'result' || state.viewMode === 'compare')) {
         $('canvasRegLive').style.display = 'block';
         $('svgRegRefinedContainer').style.display = 'none';
       }
@@ -5874,7 +5911,7 @@
       updateOpticalLayerView();
 
       renderRegPalettePanel();
-      if (state.activeFeature === 'regional') {
+      if (state.activeFeature !== 'global') {
         updateViewMode();
         updateFooterAndMetrics();
         syncWorkflowUI();
@@ -6523,7 +6560,7 @@
       const isGlobal = state.activeFeature === 'global';
       const selSet = isGlobal ? state.g.selectedIndices : state.r.selectedColorIndices;
       const pal = isGlobal ? state.g.palette : state.r.finalPalette;
-      const show = (isGlobal || state.r.rightTab === 'palette') && selSet.size >= 2;
+      const show = (isGlobal || state.activeFeature === 'lumina' || state.r.rightTab === 'palette') && selSet.size >= 2;
       $('mergeBar').classList.toggle('visible', show);
       if (!show) return;
       const arr = Array.from(selSet);
@@ -6536,7 +6573,7 @@
     // ==================== 双功能统一调度、画布视图与缩放 ====================
     function getActiveWorkSize() {
       if (state.activeFeature === 'global' && state.g.workW) return { w: state.g.workW, h: state.g.workH };
-      if (state.activeFeature === 'regional' && state.r.workW) return { w: state.r.workW, h: state.r.workH };
+      if (state.activeFeature !== 'global' && state.r.workW) return { w: state.r.workW, h: state.r.workH };
       return { w: state.origW, h: state.origH };
     }
 
@@ -6630,10 +6667,13 @@
         $('btnExportSecondary').textContent = '导出 100% 原始底稿';
         if (ready) {
           const activeCols = r.finalPalette.filter(p => !p.excluded && p.count > 0).length;
-          const kbRef = ((r.refinedSvgBytes || getByteSize(r.refinedSvgString)) / 1024).toFixed(1);
+          const kbRefNum = (r.refinedSvgBytes || getByteSize(r.refinedSvgString)) / 1024;
+          const kbRef = kbRefNum.toFixed(1);
           const kbBase = r.baseSvgString ? (((r.baseSvgBytes || getByteSize(r.baseSvgString)) / 1024).toFixed(1) + '→') : '';
           const savedPct = Math.max(0, Math.round((1 - r.refinedPathCount / Math.max(1, r.basePathCount)) * 100));
-          $('exportPrimaryLabel').textContent = `导出区域精修 SVG (${kbRef} KB)`;
+          $('exportPrimaryLabel').textContent = state.activeFeature === 'lumina'
+            ? `导出 Lumina 专用 SVG (${kbRef} KB)`
+            : `导出区域精修 SVG (${kbRef} KB)`;
           $('dockMetrics').innerHTML = `
             <span>色数 <strong>${r.basePalette.length}→${activeCols}</strong></span>
             <span>·</span>
@@ -6641,9 +6681,18 @@
             <span>·</span>
             <span>体积 <strong>${kbBase}${kbRef} KB</strong></span>
           `;
+          if ($('luminaHealthBadge') && $('luminaHealthSummary')) {
+            const isFast = kbRefNum <= 3000 && r.refinedPathCount <= 20000 && activeCols <= 64;
+            const isMed = kbRefNum <= 10000 && r.refinedPathCount <= 60000;
+            $('luminaHealthBadge').textContent = isFast ? '秒开 ✅' : (isMed ? '适中 ⚠️' : '偏重 🔴');
+            $('luminaHealthSummary').innerHTML =
+              `色数：<strong>${activeCols}</strong> · 路径：<strong>${r.refinedPathCount}</strong> · 体积：<strong>${kbRef} KB</strong><br/>` +
+              (isFast ? '已达 Lumina 秒开标准，5 层叠色干净利落！' : '建议调高「3D 打印大片化」或下调全局色数上限（32 / 24 色）并启用 LUT 感知。');
+          }
         } else {
-          $('exportPrimaryLabel').textContent = '导出区域精修 SVG';
+          $('exportPrimaryLabel').textContent = state.activeFeature === 'lumina' ? '导出 Lumina 专用 SVG' : '导出区域精修 SVG';
           $('dockMetrics').innerHTML = `<span><strong>${state.origW}×${state.origH}</strong></span><span>·</span><span>${state.ps.enabled ? 'PS 修图已预览' : '待生成矢量'}</span>`;
+          if ($('luminaHealthBadge')) $('luminaHealthBadge').textContent = '待生成';
         }
       }
     }
@@ -6713,27 +6762,35 @@
       if (state.activeFeature === feature) return;
       state.activeFeature = feature;
       const isGlobal = feature === 'global';
+      const isRegional = feature === 'regional';
+      const isLumina = feature === 'lumina';
 
       $('featureSegmented').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.feature === feature));
       $('globalSubSeg').style.display = isGlobal ? 'flex' : 'none';
       $('paneGlobal').style.display = isGlobal ? 'flex' : 'none';
-      $('paneRegional').style.display = isGlobal ? 'none' : 'flex';
-      $('regionalToolFloat').classList.toggle('visible', !isGlobal);
+      $('paneRegional').style.display = isRegional ? 'flex' : 'none';
+      if ($('paneLumina')) $('paneLumina').style.display = isLumina ? 'flex' : 'none';
+      $('regionalToolFloat').classList.toggle('visible', isRegional);
 
       // 更新顶部视图标签名称
-      $('viewLabel2').textContent = isGlobal ? '最终 SVG' : '区域精修 SVG';
+      $('viewLabel2').textContent = isGlobal ? '最终 SVG' : (isLumina ? 'Lumina SVG' : '区域精修 SVG');
       $('viewLabel3').textContent = isGlobal ? '清洗去杂' : '100% 基准 SVG';
 
       // 退出框选模式以防切换后光标残留
-      if (isGlobal && state.r.toolMode === 'drawBox') setRegToolMode('select');
+      if (!isRegional && state.r.toolMode === 'drawBox') setRegToolMode('select');
 
-      // 切换右侧面板
+      // 切换右侧面板（Lumina 专版默认直接展示最终色板方便核对叠色）
       $('rightGlobalHeader').style.display = isGlobal ? 'flex' : 'none';
       $('rightRegionalHeader').style.display = isGlobal ? 'none' : 'flex';
       $('globalPaletteList').style.display = isGlobal ? 'flex' : 'none';
-      $('regZoneListPanel').style.display = (!isGlobal && state.r.rightTab === 'zones') ? 'flex' : 'none';
-      $('regPaletteListPanel').style.display = (!isGlobal && state.r.rightTab === 'palette') ? 'flex' : 'none';
-      $('regPaletteToolsBar').style.display = (!isGlobal && state.r.rightTab === 'palette') ? 'flex' : 'none';
+      const showRegPal = isLumina || (isRegional && state.r.rightTab === 'palette');
+      $('regZoneListPanel').style.display = (isRegional && state.r.rightTab === 'zones') ? 'flex' : 'none';
+      $('regPaletteListPanel').style.display = showRegPal ? 'flex' : 'none';
+      $('regPaletteToolsBar').style.display = showRegPal ? 'flex' : 'none';
+      if (isLumina) {
+        state.r.rightTab = 'palette';
+        $('rightRegTabSeg')?.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.rtab === 'palette'));
+      }
 
       hideTooltip();
       updateMergeBar();
@@ -7258,11 +7315,33 @@
     function updateOpticalLayerView() {
       const cv = $('canvasOpticalLayer');
       if (!cv) return;
-      const show = state.activeFeature === 'regional' && state.r.ready && state.lut.loaded && state.lut.activeLayer >= 0 && !state.peekingOriginal;
+      const show = state.activeFeature !== 'global' && state.r.ready && state.lut.loaded && state.lut.activeLayer >= 0 && !state.peekingOriginal;
       cv.style.display = show ? 'block' : 'none';
       if (!show) return;
       LuminaLutEngine.renderLayerToCanvas(cv, state.r.finalLabels, state.r.finalPalette, state.r.workW, state.r.workH, state.lut, state.lut.activeLayer);
     }
+
+    $('btnJumpToLumina')?.addEventListener('click', () => switchFeature('lumina'));
+    $('btnLuminaGotoRegional')?.addEventListener('click', () => switchFeature('regional'));
+    $('luminaPresetPills')?.addEventListener('click', e => {
+      const btn = e.target.closest('[data-lpreset]');
+      if (!btn) return;
+      const map = {
+        fine: { lv: 1, cap: 48, label: '精细 48色 · 轻度大片化' },
+        balanced: { lv: 2, cap: 32, label: '平衡 32色 · 中度大片化' },
+        ultra: { lv: 3, cap: 24, label: '极净 24色 · 强力大片化' }
+      };
+      const cfg = map[btn.dataset.lpreset];
+      if (!cfg) return;
+      state.r.solidifyLevel = cfg.lv;
+      state.r.globalColorCap = cfg.cap;
+      if ($('regGlobalColorCap')) $('regGlobalColorCap').value = String(cfg.cap);
+      if ($('optSnapBasePalette')) $('optSnapBasePalette').checked = true;
+      syncSolidifyMetaUI();
+      $('luminaPresetPills').querySelectorAll('.pill-opt').forEach(b => b.classList.toggle('active', b === btn));
+      showToast(`已套用 Lumina 甜点预设：${cfg.label}`, 'success');
+      if (state.r.ready) runRegionalRefinement(true);
+    });
 
     function syncLutUI() {
       const lut = state.lut;
@@ -7354,7 +7433,7 @@
 
     // 区域对比左侧切换（100% 基准 SVG / 原始图片）
     $('tagLeft').addEventListener('click', e => {
-      if (state.activeFeature !== 'regional') return;
+      if (state.activeFeature === 'global') return;
       e.stopPropagation();
       state.r.compareLeftMode = state.r.compareLeftMode === 'base' ? 'original' : 'base';
       updateCompareLeftCanvas();
@@ -7778,8 +7857,8 @@
         showToast('已导出全局零缝隙 SVG！', 'success');
       } else {
         if (!state.r.refinedSvgString) return;
-        downloadSvg(state.r.refinedSvgString, 'lumina-regional');
-        showToast('已导出区域精修零缝隙 SVG！', 'success');
+        downloadSvg(state.r.refinedSvgString, state.activeFeature === 'lumina' ? 'lumina-5layer' : 'lumina-regional');
+        showToast(state.activeFeature === 'lumina' ? '已导出 Lumina 专用 5 层叠色 SVG！' : '已导出区域精修零缝隙 SVG！', 'success');
       }
     });
 
@@ -8266,7 +8345,7 @@
         footer.classList.toggle('step3-ready', !isExportUnlocked && unlockedStep >= 3);
       }
 
-      if ($('stepTitle3')) $('stepTitle3').textContent = state.activeFeature === 'global' ? '全局智绘与调优' : '区域切割与精修';
+      if ($('stepTitle3')) $('stepTitle3').textContent = state.activeFeature === 'global' ? '全局智绘与调优' : (state.activeFeature === 'lumina' ? 'Lumina 5层叠色精化' : '区域切割与精修');
 
       syncPsCardUI();
       requestAnimationFrame(syncAllIndicators);
